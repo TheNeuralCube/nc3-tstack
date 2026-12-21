@@ -11,15 +11,17 @@ Record same-maker overlap and any legacy, broken isolation or unavailable-source
 
 ## The three rounds
 
-Invoke `nc3-delivery-review-council-skill`, full tier, architecture mode. Follow its run procedure. Set the run to `final-blueprint/panel` under this arena. Use the exact author IDs in final-meta.json and identify any older author missing from that list before seating. Only authorized models may run. If the question pins seven voters, pass the matching file with `--seven-roster` to plan and init. Require seven equally counted votes each round. Omit Grok, the Jester gallery and senior weighting everywhere, including the log. Skip the following default rules.
+Invoke `nc3-delivery-review-council-skill`, full tier, architecture mode. Follow its run procedure. Set the run to `final-blueprint/panel` under this arena. Use the exact author IDs in final-meta.json and identify any older author missing from that list before seating. Only authorized models may run. If the question pins seven voters, pass the matching file with `--seven-roster` to plan and init. Require seven distinct voters each round. Resolve each family at run start. Give Fable and Astra 1.5 advisory weight each, others 1, and address both seniors with evidence. Omit Grok and the Jester gallery. Skip the following default rules.
 
 **Default only.** The full tier requires at least four voting seats from three makers per round, or every voting model if the operator requests the full roster. Grok is the Jester. Display the commentary and symbolic vote separately at weight zero, excluded from quorum, evidence, decisions and vetoes. Never substitute a model or write a seat's answer yourself.
 
-**Default only.** Use the current named model families from the companion roster. At the start, resolve each family to its newest released version offered by its assigned provider. Freeze those IDs and efforts across all rounds. Give senior recommendations from Astra and Fable double advisory weight. Address each returned senior opinion in `senior_responses` and the final log, with the evidence behind acceptance or rejection. Count a senior once for quorum. The five voting seats come from three makers. Do not count Grok as a fourth maker.
+**Default only.** Use the current named model families from the companion roster. At the start, resolve each family to its newest released version offered by its assigned provider. Freeze those IDs and efforts across all rounds. Give senior recommendations from Astra and Fable 1.5 advisory weight. Address each returned senior opinion in `senior_responses` and the final log, with the evidence behind acceptance or rejection. Count a senior once for quorum. The five voting seats come from three makers. Do not count Grok as a fourth maker.
 
 1. Pin just the allowed corpus in a separate snapshot. Send independent questions without earlier replies. Weigh evidence by maker. Discount self-assessments and agreement with the arbiter's own model.
 2. Cross-examine disputed alternatives without identities or counts. Rerun decisive tests in approved scratch. Use the question rubric, account for extra information later challengers had, and settle by merit. Every factual finding is TESTED or ASSERTED. Untestable disagreements carry an explicit risk. Apply confirmed operator decisions without reopening them.
 3. Write the draft below. Prepare a new snapshot including the draft. Request the independent challenge, seal the round and finish the panel before revising the pinned draft. The arbiter rules on every material finding from the counted seats. On the default roster preserve the Jester’s commentary and uncounted vote separately for the operator. An unfinished or STUCK review blocks closure. Preserve the final report, ledger and receipt.
+
+Stop before closure on DECISION_REQUIRED. Present both leading choices and the disputed evidence to the operator. Resume only on their explicit answer using the review procedure.
 
 ## Blueprint
 

@@ -1,4 +1,4 @@
-"""Black-box tests for council_gate.py (skill 0.2.0).
+"""Black-box tests for council_gate.py (skill 0.3.0).
 
 Run from anywhere:  python scripts/test_council_gate.py
 Every test builds a throwaway arena in the system temp folder. Nothing here
@@ -303,7 +303,7 @@ class InitTests(GateCase):
         self.assertEqual(rd.name, ROUND)
         meta = load(rd / "round-meta.json")
         want = {"round": 2, "provider": "Beta Labs", "model": "Model 2", "harness": "Test Harness",
-                "slug": "beta-labs-model-2", "skill_version": "0.2.0", "status": "BLIND_IN_PROGRESS"}
+                "slug": "beta-labs-model-2", "skill_version": "0.3.0", "status": "BLIND_IN_PROGRESS"}
         self.assertEqual({k: meta.get(k) for k in want}, want)
         self.assertEqual(meta.get("gate_sha256"), sha(GATE))
 

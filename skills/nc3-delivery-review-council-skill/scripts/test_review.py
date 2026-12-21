@@ -16,8 +16,11 @@ import snapshot as snap
 
 def capabilities(omit=()):
     rows = tomllib.loads((seats.REF / "roster.toml").read_text())["seat"]
+    fixture = dict(astra="gpt-6.3-astra", fable="claude-fable-5-2", neon="gemini-4-neon",
+                   opus="claude-opus-5-5", sol="gpt-6.2-sol", grok="grok-4.7")
     providers = {}
     for s in rows:
+        s["model"] = fixture[s["family"]]
         if s["model"] not in omit:
             providers.setdefault(s["provider"], []).append(dict(
                 id=s["model"], options=[dict(id=s["option"], values=[s["effort"]])]))
@@ -63,8 +66,8 @@ class Seating(unittest.TestCase):
         self.assertEqual(plan["required"], plan["voters"])
         self.assertEqual([s["model"] for s in plan["seats"].values() if s["jester"]], ["grok-4.7"])
         self.assertEqual({s["family"]: s["weight"] for s in plan["seats"].values()},
-                         dict(astra=2, fable=2, neon=1, sol=1, opus=1, grok=0))
-        self.assertEqual(plan["advisory_weight"], 7)
+                         dict(astra=1.5, fable=1.5, neon=1, sol=1, opus=1, grok=0))
+        self.assertEqual(plan["advisory_weight"], 6)
         self.assertIn("gpt-6.3-astra", {s["model"] for s in plan["seats"].values()})
         self.assertTrue(any(s["wrote_round"] for s in plan["seats"].values()))
 
@@ -77,21 +80,36 @@ class Seating(unittest.TestCase):
             template = next(m for m in provider["models"] if m["id"] == row["model"])
             new = new_ids[row["family"]]
             for model in (new, new + "-preview", new + "-20270101", "gpt-6.9-astra", "gpt-9-sol-mini"):
-                provider["models"].append(dict(template, id=model))
+                if not any(x["id"] == model for x in provider["models"]):
+                    provider["models"].append(dict(template, id=model))
         full = self.full(caps=caps, require_all=True)
         self.assertEqual({s["family"]: s["model"] for s in full["seats"].values()}, new_ids)
-        self.assertEqual(full["advisory_weight"], 7)
+        self.assertEqual(full["advisory_weight"], 6)
         loop = seats.plan(caps, tier="loop", sol=True, authors=["claude-opus-5-5"], arbiter="claude-opus-5-5")
         self.assertEqual(loop["seats"]["A"]["model"], "gpt-6.3-sol")
 
+    def test_refresh_opus_only_between_runs(self):
+        caps = capabilities()
+        models = next(p["models"] for p in caps["providers"] if p["providerInstanceId"] == "claudeAgent")
+        old = self.full(caps=caps)
+        for name in ["claude-opus-5-6", "claude-opus-5-9-preview", "claude-opus-5-7-20261221"]:
+            models.append(dict(models[0], id=name))
+        def opus(plan):
+            return next(s["model"] for s in plan["seats"].values() if s["family"] == "opus")
+        self.assertEqual(opus(old), "claude-opus-5-5")
+        self.assertEqual(opus(self.full(caps=caps)), "claude-opus-5-6")
+        models.append(dict(models[0], id="claude-opus-5.6"))
+        with self.assertRaisesRegex(ValueError, "Ambiguous release"):
+            self.full(caps=caps)
+
     def test_no_cross_provider_substitution_or_downgrade(self):
         caps = capabilities(["gpt-6.3-astra"])
-        caps["providers"].append(dict(providerInstanceId="cursor", models=[
-            dict(id="gpt-7-astra", options=[dict(id="reasoningEffort", values=["xhigh"])])]))
+        cursor = next(p for p in caps["providers"] if p["providerInstanceId"] == "cursor")
+        cursor["models"].append(dict(id="gpt-7-astra", options=[dict(id="reasoningEffort", values=["xhigh"])]))
         codex = next(p for p in caps["providers"] if p["providerInstanceId"] == "codex")
         codex["models"].append(dict(id="gpt-6.2-astra", options=[dict(id="reasoningEffort", values=["xhigh"])]))
         plan = self.full(caps=caps)
-        self.assertEqual(plan["dropped"][0]["model"], "gpt-6.3-astra")
+        self.assertEqual(plan["dropped"][0]["model"], "astra")
         self.assertEqual(plan["voters"], 4)
 
     def test_new_release_lacking_effort_is_a_disclosed_gap(self):
@@ -101,6 +119,13 @@ class Seating(unittest.TestCase):
         plan = self.full(caps=caps)
         self.assertEqual(plan["dropped"][0]["model"], "gpt-6.4-astra")
         self.assertNotIn("astra", {s["family"] for s in plan["seats"].values()})
+
+    def test_split_seniors_leave_binary_margin_unchanged(self):
+        by_family = {s["family"]: s["weight"] for s in self.full()["seats"].values()}
+        left = by_family["astra"] + by_family["neon"]
+        right = by_family["fable"] + by_family["sol"] + by_family["opus"]
+        self.assertEqual(right - left, 1)
+        self.assertEqual(by_family["astra"] + by_family["fable"], 3)
 
     def test_senior_weight_cannot_supply_a_missing_maker(self):
         with self.assertRaisesRegex(ValueError, "NO_QUORUM: 4 voters from 2 makers"):
@@ -127,7 +152,7 @@ class Seating(unittest.TestCase):
             self.full(required=6)
         plan = self.full(caps=capabilities(["grok-4.7"]), require_all=True)
         self.assertEqual(plan["voters"], plan["members"])
-        self.assertEqual(plan["dropped"][0]["model"], "grok-4.7")
+        self.assertEqual(plan["dropped"][0]["model"], "grok")
 
     def test_author_maker_and_named_model(self):
         data = dict(authors=["GPT Sol"], arbiter="gpt-6.2-sol")

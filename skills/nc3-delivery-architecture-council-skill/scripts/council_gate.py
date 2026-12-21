@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""council_gate.py - the gate for the Blind Multi-Agent Architecture Council (skill 0.2.0).
+"""council_gate.py - the gate for the Blind Multi-Agent Architecture Council (skill 0.3.0).
 
 Standard library only. Every command prints plain ASCII status lines.
 A line that starts with FAIL, TAMPER or ERROR means: stop and fix.
@@ -22,7 +22,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-SKILL_VERSION = "0.2.0"
+SKILL_VERSION = "0.3.0"
 CONFIG_NAME = "council-arena.json"
 VAULT_NAME = "council-vault.zip"
 VAULT_MANIFEST = "council-vault-manifest.json"
@@ -2151,7 +2151,7 @@ def round_or_final(round_func, final_func):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="council_gate.py",
-        description="Gate for the Blind Multi-Agent Architecture Council (skill 0.2.0).")
+        description="Gate for the Blind Multi-Agent Architecture Council (skill 0.3.0).")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name, func, help_text, round_dir=False, arena=False, final=None):

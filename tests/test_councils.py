@@ -97,11 +97,11 @@ class Flow(unittest.TestCase):
 
     def seven(self):
         self.roster = self.tmp / "seven.toml"
-        self.models = ["gpt-fixture-1", "gpt-fixture-2", "gemini-fixture-1", "gemini-fixture-2",
-                       "claude-fixture-1", "claude-fixture-2", "claude-fixture-3"]
+        self.models = ["gpt-7-astra", "gpt-7-sol", "gemini-5-neon", "gemini-5-carbon",
+                       "claude-fable-6", "claude-opus-5-6", "claude-haiku-6"]
         self.roster.write_text("".join(
-            f'[[seat]]\nmodel="{m}"\nprovider="fixture"\noption="effort"\neffort="high"\n'
-            for m in self.models))
+            f'[[seat]]\nfamily="{m}"\nprovider="fixture"\noption="effort"\neffort="high"\n'
+            for m in ["astra", "sol", "neon", "carbon", "fable", "opus", "haiku"]))
         self.caps = dict(providers=[dict(providerInstanceId="fixture", models=[
             dict(id=m, options=[dict(id="effort", values=["high"])]) for m in self.models])])
         self.kw = dict(tier="full", architecture=True, authors=[self.author[3], "gemini-design-1"],
@@ -116,6 +116,10 @@ class Flow(unittest.TestCase):
         catalog.write_text(json.dumps(self.caps))
         output = subprocess.check_output(command)
         self.assertEqual(json.loads(output)["required"], 7)
+        self.caps["providers"][0]["models"].append(dict(self.caps["providers"][0]["models"][0], id="claude-opus-5-10"))
+        plan = panel.seat_check.plan(self.caps, **self.kw)
+        self.assertIn("claude-opus-5-10", {s["model"] for s in plan["seats"].values()})
+        self.caps["providers"][0]["models"].pop()
         self.caps["providers"][0]["models"].pop()
         catalog.write_text(json.dumps(self.caps))
         error = subprocess.run(command, capture_output=True)
@@ -132,8 +136,8 @@ class Flow(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
                 panel.seat_check.plan(self.caps, **{**self.kw, key: value})
         original = self.roster.read_text()
-        for replacement in ["grok-4.7", self.models[1], "gpt-fixture-2-high"]:
-            self.roster.write_text(original.replace(self.models[0], replacement))
+        for replacement in ["grok", "sol", "unknown"]:
+            self.roster.write_text(original.replace("astra", replacement))
             with self.assertRaisesRegex(ValueError, "Excluded|Duplicate"):
                 panel.seat_check.plan(self.caps, **self.kw)
 
@@ -166,9 +170,13 @@ class Flow(unittest.TestCase):
                     "The Jester supplied separate commentary and an uncounted vote.", "Seven votes."))
             result = self.review_round(n)
             self.assertEqual(result["counted_voters"], 7)
-            self.assertEqual(result["advisory_weight"], 7)
+            self.assertEqual(result["advisory_weight"], 8)
+            self.assertEqual(result["tally"]["option-a"], {"seats": 2, "weight": 3})
             self.assertFalse(result["stuck"])
-        panel.finish(self.run_dir, dict(arbiter=self.arbiter[3], verdict="APPROVE", evidence="Replay OK"))
+        ruling = dict(arbiter=self.arbiter[3], verdict="APPROVE", evidence="Replay OK")
+        with self.assertRaisesRegex(ValueError, "senior recommendation"):
+            panel.finish(self.run_dir, ruling)
+        panel.finish(self.run_dir, dict(ruling, senior_responses={"astra":"Replay passed", "fable":"Retry verified"}))
         for cmd in ("render", "verify", "close", "verify"):
             self.check(cmd, "--final", "--arena", self.arena)
 
@@ -221,7 +229,7 @@ class Flow(unittest.TestCase):
                 path.write_text(json.dumps([original]))
             panel.seal_round(run)
         self.assertIn("CHANGES", panel.finish(run, dict(arbiter=self.arbiter[3],
-                      verdict="APPROVE", evidence="Replayed the pump outage")))
+                      verdict="APPROVE", senior_responses={"astra":"checked", "fable":"checked"}, evidence="Replayed the pump outage")))
         self.assertIn("A-1 [blocker]", (run / "report.md").read_text(encoding="utf-8"))
 
     def draft(self, axes):
@@ -246,7 +254,15 @@ class Flow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "senior recommendation"):
             panel.finish(self.run_dir, ruling)
         ruling["senior_responses"] = {"astra": "Adopted after replay test", "fable": "Rejected after retry test"}
-        report = panel.finish(self.run_dir, ruling)
+        for _ in range(2):
+            self.assertIn("DECISION_REQUIRED", panel.finish(self.run_dir, ruling))
+            self.assertFalse((self.run_dir / "receipt.json").exists())
+        request = snapshot.read(self.run_dir / "decision-request.json")
+        self.assertEqual(len(request["recommendations"]), 5)
+        answer = dict(choice="option-b", reason="Fictional operator chose the redundant pump")
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            panel.finish(self.run_dir, ruling, dict(answer, request_id="old"))
+        report = panel.finish(self.run_dir, ruling, dict(answer, request_id=request["request_id"]))
         self.assertIn("APPROVE", report)
         self.check("render", "--final", "--arena", self.arena)
         self.assertIn("Same maker (Anthropic)", (self.final / fixtures.FINAL_HTML).read_text(encoding="utf-8"))
@@ -262,15 +278,20 @@ class Flow(unittest.TestCase):
         self.assertIn("blockers=0", report)
         self.assertIn("Adopted after replay test", report)
         self.assertIn("Rejected after retry test", report)
-        self.assertEqual(report.count("Advisory weight: 7."), 3)
+        self.assertEqual(report.count("Advisory weight: 6.0."), 3)
+        self.assertEqual(report.count("Advisory tie."), 3)
         for n in range(1, 4):
             result = snapshot.read(self.run_dir / f"round-{n}" / "result.json")
             self.assertEqual(result["counted_voters"], self.plan["voters"])
             self.assertEqual(result["counted_makers"], self.plan["makers"])
-            self.assertEqual(result["tally"], {"option-a": {"seats": 2, "weight": 4},
+            self.assertEqual(result["tally"], {"option-a": {"seats": 2, "weight": 3},
                                                "option-b": {"seats": 3, "weight": 3}})
         fixtures.write(self.run_dir / "round-1" / "seat-A.md", "changed")
         self.check("verify", "--final", "--arena", self.arena, error="TAMPER")
+
+    def test_half_vote_and_clear_margin(self):
+        for totals, expected in [([3, 3], True), ([3, 3.5, 1.5], True), ([4, 3], False), ([6], False)]:
+            self.assertEqual(panel.close_margin({k: {"weight": w} for k, w in enumerate(totals)}), expected)
 
     def test_one_axis_to_closed_blueprint(self):
         self.exercise(["storage"])

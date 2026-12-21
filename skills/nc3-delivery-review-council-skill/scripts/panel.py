@@ -32,7 +32,7 @@ def initialize(run, capabilities, **kw):
              "|---|---|---|---|---|"]
     for letter, seat in plan["seats"].items():
         role = ("Jester (weight 0)" if seat["jester"] else
-                "senior (weight 2)" if seat["senior"] else "reviewer (weight 1)")
+                "senior (weight 1.5)" if seat["senior"] else "reviewer (weight 1)")
         table.append(f"| {letter} | {seat['model']} | {seat['maker']} | {role} | {seat['effort']} |")
     table += ["", "## Gaps", ""] + [f"- {d['model']} — {d['reason']}" for d in plan["dropped"]]
     table.extend(plan["warnings"])
@@ -239,7 +239,34 @@ def seal_round(run):
     return result
 
 
-def finish(run, ruling):
+def close_margin(tally):
+    totals = sorted((c["weight"] for c in tally.values()), reverse=True)
+    return len(totals) > 1 and totals[0] - totals[1] <= 0.5
+
+
+def refer(run, last, ruling, ledger, decision):
+    path = run / "decision-request.json"
+    replies = {}
+    for label, ballot in last["ballots"].items():
+        if ballot["counted"]:
+            replies[label] = (run / "round-3" / f"seat-{label}.md").read_text(encoding="utf-8-sig")
+    payload = dict(round_sha256=last["result_sha256"], options=last["tally"],
+                   evidence=ruling["evidence"], findings=ledger, recommendations=replies,
+                   proposed_ruling=ruling)
+    request = dict(payload, request_id=fingerprint(payload))
+    if not path.exists():
+        require(decision is None, "Present the decision request first")
+        save(path, request)
+    require(read(path) == request, "Decision request or ruling changed")
+    if decision is None:
+        return None
+    require(decision.get("request_id") == request["request_id"], "Stale operator decision")
+    require(decision.get("choice") in last["tally"] and isinstance(decision.get("reason"), str)
+            and decision["reason"].strip(), "Record the operator choice and reason")
+    return {"request_id": request["request_id"], "choice": decision["choice"], "reason": decision["reason"]}
+
+
+def finish(run, ruling, decision=None):
     plan = read(run / "plan.json")
     rounds = history(run, plan)
     require(rounds, "No round completed")
@@ -280,10 +307,21 @@ def finish(run, ruling):
     start = read(run / f"round-{number}" / "start.json")
     manifest = verify(start["snapshot"], expected=last["manifest_after"])
     h = manifest["manifest_sha256"]
+    request = run / "decision-request.json"
+    if full and number == 3 and close_margin(last["tally"]) and verdict != "STUCK":
+        decision = refer(run, last, ruling, ledger, decision)
+        if decision is None:
+            return f"DECISION_REQUIRED: ask the operator to choose an option from {request}"
+        if decision["choice"].upper() in ("CHANGES", "STUCK", "REJECT"):
+            verdict = "STUCK" if decision["choice"].upper() == "STUCK" else "CHANGES"
+    else:
+        require(decision is None, "No close decision requested")
     header = (f"review-council: {verdict} tier={plan['tier']} run={run.name} "
               f"head={last['head'] or '-'} blockers={blockers} shoulds={shoulds}")
     report = [header, "", f"Arbiter: {plan['arbiter']}", f"Base: {last['base'] or '-'}",
               f"Manifest SHA-256: {h}", "", ruling["evidence"], "", last["stuck"]]
+    if decision:
+        report += ["## Operator decision", "", decision["choice"], decision["reason"], decision["request_id"]]
     report += ["## Eligibility", "", *plan["warnings"]]
     report += [f"- {s['model']} excluded — {s['reason']}" for s in plan["dropped"]]
     for seat in plan["seats"].values():
@@ -291,11 +329,11 @@ def finish(run, ruling):
             report.append(f"- {seat['model']} — author overlap {seat['wrote_round']}, "
                           f"arbiter overlap {seat['same_as_arbiter']}")
     if plan.get("seven_roster_sha256"):
-        report += ["Seven independent voters, equal weights, no Jester.",
+        report += ["Seven voting seats required. Astra and Fable have senior advisory weight. No Jester.",
                    "Roster SHA-256: " + plan["seven_roster_sha256"], ""]
     if seniors:
         report += ["## Senior recommendations", "",
-                   "Astra and Fable each have double advisory weight. Evidence governs the ruling.", ""]
+                   "Astra and Fable each have 1.5 advisory weight. Evidence governs the ruling.", ""]
         report.extend(f"- {model} — {response}" for model, response in seniors.items())
         report.append("")
     for r in rounds:
@@ -303,6 +341,12 @@ def finish(run, ruling):
         report.append(f"Counted reviewers: {r['counted_voters']} from {r['counted_makers']} makers. "
                       f"Advisory weight: {r['advisory_weight']}.")
         report.append("")
+        weights = [c["weight"] for c in r["tally"].values()]
+        if weights and weights.count(max(weights)) > 1:
+            report += ["Advisory tie. Preserve dissent and evidence.", ""]
+        if full and close_margin(r["tally"]):
+            report.append("Close result. " + ("Operator decision required before approval."
+                                             if r["round"] == 3 else "Cross-examine the split."))
         for choice, counts in r["tally"].items():
             report.append(f"    {choice} — {counts['seats']} members, advisory weight {counts['weight']}")
         report.append("")
@@ -335,7 +379,7 @@ def finish(run, ruling):
                 report.append("    Vote (uncounted) " + " ".join(str(item["display_vote"]).split()))
                 report.extend("    " + line for line in path.read_text(encoding="utf-8-sig").splitlines())
     report += ["", "See plan.json for eligibility and the round records for evidence and gaps."]
-    save(run / "adjudication.json", dict(ruling=ruling, ledger=ledger, verdict=verdict))
+    save(run / "adjudication.json", dict(ruling=ruling, ledger=ledger, verdict=verdict, operator_decision=decision))
     with (run / "report.md").open("x", encoding="utf-8", newline="\n") as file:
         file.write("\n".join(report) + "\n")
     if verdict == "APPROVE" and not full:
@@ -360,13 +404,14 @@ def cli():
     p.add_argument("--sol", action="store_true")
     p.add_argument("--jester", action="store_true")
     p.add_argument("--architecture", action="store_true")
-    p.add_argument("--seven-roster", type=Path, help="Exact seven-voter TOML for full review only")
+    p.add_argument("--seven-roster", type=Path, help="Seven-family TOML for full review only")
     p.add_argument("--require-all", action="store_true", help="Require every voting model in the roster")
     p.add_argument("--require-voters", type=int, default=0)
     p.add_argument("--risk", choices=seat_check.RISKS, help="Loop-only extended budget for evidenced risks")
     p.add_argument("--snapshot", type=Path)
     p.add_argument("--questions", type=Path)
     p.add_argument("--ruling", type=Path)
+    p.add_argument("--decision", type=Path, help="Operator response to a close final vote")
     args = p.parse_args()
     if args.seven_roster and args.action not in ("plan", "init"):
         p.error("--seven-roster is for plan and init only")
@@ -402,7 +447,10 @@ def cli():
     else:
         if not args.ruling:
             p.error("Provide --ruling")
-        print(finish(run, read(args.ruling)))
+        output = finish(run, read(args.ruling), read(args.decision) if args.decision else None)
+        print(output)
+        if output.startswith("DECISION_REQUIRED"):
+            return 2
     return 0
 
 

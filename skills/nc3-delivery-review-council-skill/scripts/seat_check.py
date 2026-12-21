@@ -44,6 +44,10 @@ FAMILY = {
     "neon": r"gemini-(\d+(?:\.\d+){0,2})-neon",
     "opus": r"claude-opus-(\d+(?:[-.]\d+){0,2})",
     "sol": r"gpt-(\d+(?:\.\d+){0,2})-sol",
+    "sonnet": r"claude-sonnet-(\d+(?:[-.]\d+){0,2})",
+    "haiku": r"claude-haiku-(\d+(?:[-.]\d+){0,2})",
+    "carbon": r"gemini-(\d+(?:\.\d+){0,2})-carbon",
+    "wonder": r"muse-wonder-(\d+(?:\.\d+){0,2})",
     "grok": r"grok-(\d+(?:\.\d+){0,2})",
 }
 
@@ -58,32 +62,56 @@ def version(family, model):
     return parts + (0,) * (3 - len(parts))
 
 
+SENIORS = {"astra", "fable"}
+# A lower bound prevents downgrades when a provider only advertises legacy releases.
+MINIMUM = {"astra": (6, 3), "fable": (5, 2), "opus": (5, 5), "neon": (4,),
+           "sol": (6, 2), "grok": (4, 7)}
+
+
 def latest(capabilities, seat):
     family = seat["family"]
-    floor = version(family, seat["model"])
-    if floor is None:
-        raise ValueError(f"Invalid version floor for {family}")
-    options = {seat["model"]: floor}
-    for provider in capabilities.get("providers", []):
-        if provider["providerInstanceId"] != seat["provider"]:
-            continue
-        for item in provider.get("models", []):
-            v = version(family, item["id"])
-            if v and v >= floor:
-                options[item["id"]] = v
-    selected = max(options, key=options.get)
-    return dict(seat, model=selected, floor=seat["model"], senior=seat.get("senior", False),
-                jester=seat.get("jester", False),
-                weight=0 if seat.get("jester") else 2 if seat.get("senior") else 1)
+    if family not in FAMILY:
+        raise ValueError(f"Excluded or unknown family: {family}")
+    providers = [p for p in capabilities["providers"] if p["providerInstanceId"] == seat["provider"]]
+    if len(providers) > 1:
+        raise ValueError("Ambiguous provider catalog")
+    options = {}
+    for item in providers[0]["models"] if providers else []:
+        release = version(family, item["id"])
+        if release and release >= MINIMUM.get(family, (0,)):
+            if item["id"] in options:
+                raise ValueError("Duplicate catalog ID")
+            options[item["id"]] = release
+    candidates = [k for k, val in options.items() if val == max(options.values())]
+    if len(candidates) > 1:
+        raise ValueError(f"Ambiguous release for {family}: {candidates}")
+    model = candidates[0] if candidates else None
+    return dict(seat, model=model, maker=maker(model), senior=family in SENIORS,
+                jester=family == "grok", weight=0 if family == "grok" else 1.5 if family in SENIORS else 1,
+                available=bool(model and available(capabilities, dict(seat, model=model))))
 
 
 def roster_view(capabilities, roster=None):
     path = Path(roster) if roster else REF / "roster.toml"
-    base = tomllib.loads(path.read_text(encoding="utf-8-sig"))["seat"]
-    if len({s["family"] for s in base}) != len(base):
-        raise ValueError("Duplicate model family")
-    return [dict(s, available=available(capabilities, s), maker=maker(s["model"]))
-            for s in (latest(capabilities, row) for row in base)]
+    return resolve(tomllib.loads(path.read_text(encoding="utf-8-sig"))["seat"], capabilities)
+
+
+def resolve(rows, capabilities, strict=False):
+    seen, result = set(), []
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {"family", "provider", "option", "effort"}
+                or not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", x)
+                           for x in row.values())):
+            raise ValueError("Use family, provider, option and effort only. Replace versioned seat files.")
+        if strict and any(blocked(x) for x in row.values()):
+            raise ValueError("Excluded family or route")
+        if row["family"] in seen:
+            raise ValueError("Duplicate model family")
+        seen.add(row["family"])
+        result.append(latest(capabilities, row))
+    if strict and not SENIORS <= seen:
+        raise ValueError("Include both senior families, Astra and Fable")
+    return result
 
 
 def available(capabilities, seat):
@@ -101,26 +129,12 @@ def available(capabilities, seat):
 
 
 def seven_roster(path, capabilities):
-    """An explicit exact-ID policy. Never fill a missing place from the default roster."""
+    """Bind the family policy to the arena, then freeze the resolved IDs in plan.json."""
     raw = Path(path).read_bytes()
     data = tomllib.loads(raw.decode("utf-8-sig"))
     if set(data) != {"seat"} or not isinstance(data["seat"], list) or len(data["seat"]) != 7:
         raise ValueError("Provide exactly seven voting seats")
-    rows = []
-    for row in data["seat"]:
-        if (not isinstance(row, dict) or set(row) != {"model", "provider", "option", "effort"}
-                or not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", x)
-                           for x in row.values())):
-            raise ValueError("Each seat needs only model, provider, option and effort")
-        model = row["model"]
-        origin = maker(model)
-        if (not exact_id(model) or any(blocked(x) for x in row.values())):
-            raise ValueError(f"Excluded or unrecognized model or route: {model}")
-        rows.append(dict(row, maker=origin, floor=model, family=model, weight=1, senior=False,
-                         jester=False, available=available(capabilities, row)))
-    if len({canon(s["model"]) for s in rows}) != 7:
-        raise ValueError("Duplicate voting model in seven-seat roster")
-    return hashlib.sha256(raw).hexdigest(), rows
+    return hashlib.sha256(raw).hexdigest(), resolve(data["seat"], capabilities, strict=True)
 
 
 def blocked(value):
@@ -178,7 +192,8 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
         required, require_all = 7, False
     else:
         rows = roster_view(capabilities, roster)
-    if len({canon(s["model"]) for s in rows}) != len(rows):
+    ids = [canon(s["model"]) for s in rows if s["model"]]
+    if len(set(ids)) != len(ids):
         raise ValueError("Repeated model in roster")
     if sum(bool(s.get("jester")) for s in rows) > 1 or len(rows) > 26:
         raise ValueError("Only one nonvoting challenger is supported")
@@ -190,7 +205,7 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
         required = sum(not s.get("jester") for s in rows)
     dropped, voters, extra = [], [], []
     for s in rows:
-        model = s["model"]
+        model = s["model"] or s["family"]
         origin = maker(model)
         is_jester = s.get("jester", False)
         reason = None
@@ -198,14 +213,16 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
             continue
         if sol and s["family"] != "sol":
             continue
-        if roster_hash and canon(model) in names:
+        if not s["model"]:
+            reason = "no eligible release in assigned provider catalog"
+        elif roster_hash and canon(model) in names:
             reason = "design author conflict"
         elif roster_hash and canon(model) == canon(arbiter):
             reason = "arbiter conflict"
         elif not origin:
             reason = "unknown maker"
         elif any(value.casefold() in {e.casefold() for e in excluded}
-                 for value in (model, s["floor"], s["family"], origin, s["provider"])):
+                 for value in (model, s["family"], origin, s["provider"])):
             reason = "excluded by operator or scope"
         elif origin in banned:
             reason = "author's maker"
@@ -236,7 +253,8 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
     selected = voters + (extra if actual != "loop" else [])
     if tier == "full":
         random.SystemRandom().shuffle(selected)
-    return dict(seven_roster_sha256=roster_hash, tier=actual, requested_tier=tier, architecture=architecture, required=required,
+    return dict(catalog_sha256=hashlib.sha256(json.dumps(capabilities, sort_keys=True).encode()).hexdigest(),
+                seven_roster_sha256=roster_hash, tier=actual, requested_tier=tier, architecture=architecture, required=required,
                 voters=len(voters), makers=len({v["maker"] for v in voters}), members=len(selected),
                 advisory_weight=sum(s["weight"] for s in voters),
                 risk=risk, budget=5 if risk else 3,

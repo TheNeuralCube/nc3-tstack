@@ -1,6 +1,6 @@
 # Only rebuilt packages are included in the local Council distribution.
 start = "1a1d7b076a633d31a33b2f3b984b7f9a9351246d"
-version = "0.2.0"
+version = "0.3.0"
 
 [skills.nc3-delivery-review-council-skill]
 runtime = [

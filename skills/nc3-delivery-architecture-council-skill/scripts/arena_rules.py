@@ -119,7 +119,8 @@ def verify_panel(folder, meta):
     if strict:
         require(plan["required"] == len(plan["seats"]) == 7 and
                 all(not s["jester"] and not s["wrote_round"] and not s["same_as_arbiter"]
-                    and s["weight"] == 1 and s["maker"] != "xAI" for s in plan["seats"].values()),
+                    and s["senior"] == (s["family"] in ("astra", "fable"))
+                    and s["weight"] == (1.5 if s["senior"] else 1) and s["maker"] != "xAI" for s in plan["seats"].values()),
                 "Seven independent voting seats required")
     adjudication = load(panel / "adjudication.json")
     require(adjudication["verdict"] == "APPROVE", "Panel has no approval")

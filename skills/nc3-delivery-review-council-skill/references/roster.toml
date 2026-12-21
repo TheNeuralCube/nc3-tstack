@@ -1,46 +1,36 @@
-# The model is a version floor. Pick the latest released version in the same
-# family from this provider's fresh catalog, then pin that ID for the run.
+# Resolve each family against its assigned provider at run start.
 [[seat]]
 family = "astra"
-model = "gpt-6.3-astra"
 provider = "codex"
 option = "reasoningEffort"
 effort = "xhigh"
-senior = true
 
 [[seat]]
 family = "fable"
-model = "claude-fable-5-2"
 provider = "claudeAgent"
 option = "effort"
 effort = "xhigh"
-senior = true
 
 [[seat]]
 family = "neon"
-model = "gemini-4-neon"
 provider = "antigravity"
 option = "thought_level"
 effort = "xhigh"
 
 [[seat]]
 family = "opus"
-model = "claude-opus-5-5"
 provider = "claudeAgent"
 option = "effort"
 effort = "xhigh"
 
 [[seat]]
 family = "sol"
-model = "gpt-6.2-sol"
 provider = "codex"
 option = "reasoningEffort"
 effort = "xhigh"
 
 [[seat]]
 family = "grok"
-model = "grok-4.7"
 provider = "cursor"
 option = "reasoning_effort"
 effort = "xhigh"
-jester = true

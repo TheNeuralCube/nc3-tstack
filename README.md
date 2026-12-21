@@ -2,11 +2,11 @@
 
 **Is there something to judge yet?** If you have a plan, change or competing options, start with Review Council. If you need several independent designs first, start with Architecture Council.
 
-## Local council candidate 0.2.0
+## Local council candidate 0.3.0
 
 This source candidate uses a new reply format. Use matching versions of both skills in a fresh profile and start new runs. Keep older runs with their original tools. Only use the packaged pair. Ten inherited skills in the source tree remain pending, including procedures that can authorize remote actions.
 
-**Seven independent voters requested?** Use the [explicit seven-voter procedure](skills/nc3-delivery-review-council-skill/references/run.md#seven-independent-voters) before creating an arena. It requires seven approved model IDs separate from the arbiter and authors, across at least three makers. No Jester or Grok participates. No seven-person roster ships here. Missing identities, capacity or authority stop the exercise. The default roster below cannot meet this request.
+**Seven independent voters requested?** Use the [explicit seven-voter procedure](skills/nc3-delivery-review-council-skill/references/run.md#seven-independent-voters) before creating an arena. It requires seven approved model families resolved to distinct IDs separate from the arbiter and authors, across at least three makers. No Jester or Grok participates. No seven-person roster ships here. Missing identities, capacity or authority stop the exercise. The default roster below cannot meet this request.
 
 ## Local council package
 
@@ -23,7 +23,7 @@ Ask for arena setup with the decision, permitted sources and constraints. Start 
 
 ### Review Council
 
-A loop selects one independent reviewer. A panel seats up to three makers. A full council uses the [operator roster and weighting rules](skills/nc3-delivery-review-council-skill/references/council.md). Its five voting seats are Astra and Fable as seniors and Neon, Opus and Sol as members. Grok supplies commentary and a symbolic vote with zero weight. Resolve the newest available release in each approved family at the start of a run. Keep the exact returned identities and input hashes. Seat responses are advisory. The arbiter reruns decisive checks and records a response to each senior opinion.
+A loop selects one independent reviewer. A panel seats up to three makers. A full council uses the [operator roster and weighting rules](skills/nc3-delivery-review-council-skill/references/council.md). Its five voting seats are Astra and Fable as seniors and Neon, Opus and Sol as members. Grok supplies commentary and a symbolic vote with zero weight. Resolve the newest available release in each approved family at the start of a run. Keep the exact returned identities and input hashes. In both profiles Astra and Fable each have advisory weight 1.5, ordinary votes 1. A tie or a final lead of at most 0.5 requires an operator decision before full review approval. Each voter counts once for quorum. The arbiter reruns decisive checks and records a response to each senior opinion.
 
 For a dry check, request just the roster and eligible seats. A full review needs four voting models from at least three makers. Use `--require-all` for all five. A review of an existing change bars author makers. If that removes a required maker the review stops. Architecture finals use model-level author restrictions. See the [run procedure](skills/nc3-delivery-review-council-skill/references/run.md) for inputs and commands. The local scripts never launch models. Real reviews require authorized orchestration.
 
