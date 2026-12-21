@@ -1,0 +1,40 @@
+{
+  "question": {
+    "brief": "brief.md",
+    "rubric": "rubric.md",
+    "axes": [
+      {
+        "id": "1",
+        "name": "Correctness"
+      },
+      {
+        "id": "2",
+        "name": "Operational cost"
+      },
+      {
+        "id": "3",
+        "name": "Recovery"
+      }
+    ],
+    "blind_headings": [
+      "Proposed Architecture",
+      "Tradeoffs",
+      "Migration and Rollback",
+      "Evidence and Sources"
+    ],
+    "final_headings": [
+      "Decision Table",
+      "Design",
+      "Build Plan"
+    ]
+  },
+  "word_caps": {
+    "01-blind-audit.md": 2500,
+    "02-blind-design-spec.md": 4000,
+    "03-comparison-and-critique.md": 2500,
+    "04-merged-consensus-spec.md": 4000
+  },
+  "min_citation_urls": 0,
+  "min_post_seal_checks": 3,
+  "parity_min": 0.98
+}

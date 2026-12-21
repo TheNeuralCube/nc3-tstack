@@ -1,0 +1,7 @@
+# Model names identify makers, regardless of the provider used for transport.
+[maker]
+Anthropic = ["claude-", "Claude", "Anthropic"]
+Google = ["gemini-", "Gemini", "Google"]
+OpenAI = ["gpt-", "GPT", "OpenAI"]
+xAI = ["grok-", "Grok", "xAI"]
+Muse = ["muse-", "Muse"]
