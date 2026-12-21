@@ -32,7 +32,7 @@ def initialize(run, capabilities, **kw):
              "|---|---|---|---|---|"]
     for letter, seat in plan["seats"].items():
         role = ("Jester (weight 0)" if seat["jester"] else
-                "senior (weight 1.5)" if seat["senior"] else "reviewer (weight 1)")
+                "senior (1.5 only on joint choice)" if seat["senior"] else "reviewer (weight 1)")
         table.append(f"| {letter} | {seat['model']} | {seat['maker']} | {role} | {seat['effort']} |")
     table += ["", "## Gaps", ""] + [f"- {d['model']} — {d['reason']}" for d in plan["dropped"]]
     table.extend(plan["warnings"])
@@ -195,19 +195,7 @@ def seal_round(run):
             key = f"{letter}-{item['id']}"
             require(key not in findings, f"Duplicate finding {key}")
             findings[key] = dict(item, raised_by=letter, status="open")
-    tally = {}
-    for letter, response in ballots.items():
-        if not response["counted"]:
-            continue
-        answer = response["attempts"][-1]
-        choice = answer.get("vote") or answer.get("verdict")
-        if not choice:
-            continue
-        require(isinstance(choice, str) and 0 < len(choice.strip()) <= 120
-                and len(choice.splitlines()) == 1, "One short advisory choice per seat")
-        entry = tally.setdefault(choice.strip(), {"seats": 0, "weight": 0})
-        entry["seats"] += 1
-        entry["weight"] += response["weight"]
+    tally, agreement = tally_choices(plan["seats"], ballots)
     stuck = ""
     try:
         seat_check.quorum(plan["tier"], eligible, plan["required"])
@@ -232,11 +220,44 @@ def seal_round(run):
                   manifest_before=h, manifest_after=manifest["manifest_sha256"],
                   base=manifest["base"], head=manifest["head"], ledger=ledger, gaps=gaps,
                   counted_voters=len(eligible), counted_makers=len({s["maker"] for s in eligible}),
-                  advisory_weight=sum(s["weight"] for s in eligible), tally=tally,
+                  advisory_weight=sum(entry["weight"] for entry in tally.values()), tally=tally,
+                  joint_senior_choice=agreement,
                   ballots=ballots, stuck=stuck, files=inventory(folder))
     result["result_sha256"] = fingerprint(result)
     save(folder / "result.json", result)
     return result
+
+
+def tally_choices(seats, ballots):
+    """Only a shared, explicit choice earns the two half-vote bonuses."""
+    choices, senior_votes = {}, {}
+    for letter, response in ballots.items():
+        response["weight"] = 0
+        if not response["counted"]:
+            continue
+        answer = response["attempts"][-1]
+        choice = answer.get("vote") or answer.get("verdict")
+        if not choice:
+            continue
+        require(isinstance(choice, str) and 0 < len(choice.strip()) <= 120
+                and len(choice.splitlines()) == 1, "One short advisory choice per seat")
+        choice = choice.strip()
+        if choice.casefold() == "abstain":
+            continue
+        choices[letter] = choice
+        if seats[letter]["senior"] and response["identity"] == "MATCH" and answer.get("vote"):
+            senior_votes[seats[letter]["family"]] = choice
+    joint = senior_votes.get("astra")
+    if joint != senior_votes.get("fable"):
+        joint = None
+    tally = {}
+    for letter, choice in choices.items():
+        weight = 1.5 if joint and seats[letter]["senior"] else 1
+        ballots[letter]["weight"] = weight
+        entry = tally.setdefault(choice, {"seats": 0, "weight": 0})
+        entry["seats"] += 1
+        entry["weight"] += weight
+    return tally, joint
 
 
 def close_margin(tally):
@@ -329,11 +350,11 @@ def finish(run, ruling, decision=None):
             report.append(f"- {seat['model']} — author overlap {seat['wrote_round']}, "
                           f"arbiter overlap {seat['same_as_arbiter']}")
     if plan.get("seven_roster_sha256"):
-        report += ["Seven voting seats required. Astra and Fable have senior advisory weight. No Jester.",
+        report += ["Seven voting seats required. Astra and Fable share a bonus only on agreement. No Jester.",
                    "Roster SHA-256: " + plan["seven_roster_sha256"], ""]
     if seniors:
         report += ["## Senior recommendations", "",
-                   "Astra and Fable each have 1.5 advisory weight. Evidence governs the ruling.", ""]
+                   "Astra and Fable each count 1.5 only for a joint choice. Evidence governs the ruling.", ""]
         report.extend(f"- {model} — {response}" for model, response in seniors.items())
         report.append("")
     for r in rounds:
@@ -341,6 +362,7 @@ def finish(run, ruling, decision=None):
         report.append(f"Counted reviewers: {r['counted_voters']} from {r['counted_makers']} makers. "
                       f"Advisory weight: {r['advisory_weight']}.")
         report.append("")
+        report.append("Joint senior choice: " + (r.get("joint_senior_choice") or "none, no bonus") + "\n")
         weights = [c["weight"] for c in r["tally"].values()]
         if weights and weights.count(max(weights)) > 1:
             report += ["Advisory tie. Preserve dissent and evidence.", ""]

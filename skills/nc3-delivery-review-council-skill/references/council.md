@@ -1,8 +1,8 @@
 # Default council
 
-These rules apply only to the default profile. For seven independent voters use the [separate policy](run.md#seven-independent-voters) instead. Both profiles resolve families and give Astra and Fable 1.5 advisory weight. Only the default permits a Jester.
+These rules apply only to the default profile. For seven independent voters use the [separate policy](run.md#seven-independent-voters) instead. Both profiles resolve families. Astra and Fable each count 1.5 only when both verified ballots explicitly choose the same option in that round. Otherwise each cast vote counts 1. A missing vote or abstention contributes zero. Only the default permits a Jester.
 
-| Seat | Version floor | Role | Advisory weight |
+| Seat | Version floor | Role | Maximum advisory weight |
 |---|---|---|---|
 | GPT Astra | 6.3 | Senior | 1.5 |
 | Claude Fable | 5.2 | Senior | 1.5 |
@@ -22,7 +22,7 @@ Use only these six model families. The two seniors have equal standing. No other
 
 ## How to weigh an answer
 
-Gather replies independently and keep identities out of cross-examination. Read technical evidence before revealing roles. At adjudication, explicitly address Astra and Fable in turn. Give each 1.5 times the advisory weight of an ordinary reviewer. Record their strongest points, the test that changed or upheld each position, and what entered the final design. When the seniors split, run the cheapest discriminating test and explain its outcome. Keep an unresolved material split visible. An independent arbiter writes the ruling. A vote total alone never decides it.
+Gather replies independently and keep identities out of cross-examination. Read technical evidence before revealing roles. At adjudication, explicitly address Astra and Fable in turn. Apply the agreement rule afresh in each round. Match explicit vote labels exactly after trimming spaces. A verdict alone earns no bonus. Record their strongest points, the test that changed or upheld each position, and what entered the final design. When the seniors split, run the cheapest discriminating test and explain its outcome. Keep an unresolved material split visible. An independent arbiter writes the ruling. A vote total alone never decides it.
 
 A model counts at most once toward quorum. Two models from one maker supply one source of independent corroboration. Discount a model's own work and agreement with an arbiter on that same model. Roles never change these limits. No vote authorizes an external action.
 

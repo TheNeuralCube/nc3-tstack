@@ -32,6 +32,6 @@ Use Python 3.11+ with absolute paths to the installed scripts. Check the command
 
 | Version | Change |
 |---|---|
-| 0.3.0 | Resolve families for each new run. Astra and Fable each have 1.5 advisory weight in both profiles. |
+| 0.3.0 | Resolve families for each new run. Both profiles give Astra and Fable a half-vote bonus each only on agreement. |
 | 0.2.0 | Adds an explicit seven-voter profile and round-bound replies. Start new runs with matching versions. |
 | 0.1.0 | Generalizes the Workspace Council v0.2 gate to project questions, model makers and a verified full Review Council handoff. |

@@ -67,7 +67,7 @@ class Seating(unittest.TestCase):
         self.assertEqual([s["model"] for s in plan["seats"].values() if s["jester"]], ["grok-4.7"])
         self.assertEqual({s["family"]: s["weight"] for s in plan["seats"].values()},
                          dict(astra=1.5, fable=1.5, neon=1, sol=1, opus=1, grok=0))
-        self.assertEqual(plan["advisory_weight"], 6)
+        self.assertEqual(plan["maximum_advisory_weight"], 6)
         self.assertIn("gpt-6.3-astra", {s["model"] for s in plan["seats"].values()})
         self.assertTrue(any(s["wrote_round"] for s in plan["seats"].values()))
 
@@ -84,7 +84,7 @@ class Seating(unittest.TestCase):
                     provider["models"].append(dict(template, id=model))
         full = self.full(caps=caps, require_all=True)
         self.assertEqual({s["family"]: s["model"] for s in full["seats"].values()}, new_ids)
-        self.assertEqual(full["advisory_weight"], 6)
+        self.assertEqual(full["maximum_advisory_weight"], 6)
         loop = seats.plan(caps, tier="loop", sol=True, authors=["claude-opus-5-5"], arbiter="claude-opus-5-5")
         self.assertEqual(loop["seats"]["A"]["model"], "gpt-6.3-sol")
 

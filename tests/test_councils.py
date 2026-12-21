@@ -289,6 +289,23 @@ class Flow(unittest.TestCase):
         fixtures.write(self.run_dir / "round-1" / "seat-A.md", "changed")
         self.check("verify", "--final", "--arena", self.arena, error="TAMPER")
 
+    def test_joint_senior_bonus(self):
+        seats = {name: dict(family=name, senior=name in ("astra", "fable"))
+                 for name in ("astra", "fable", "sol")}
+        for second, identity, bonus in (("A", "MATCH", True), ("B", "MATCH", False),
+                                        ("ABSTAIN", "MATCH", False), (None, "MATCH", False),
+                                        ("A", "DROPPED", False), ("A", "UNVERIFIED", False)):
+            ballots = {name: dict(counted=True, identity="MATCH", attempts=[dict(vote=choice)])
+                       for name, choice in zip(seats, ("A", second, "C"))}
+            ballots["fable"].update(identity=identity, counted=identity != "DROPPED")
+            totals, joint = panel.tally_choices(seats, ballots)
+            self.assertEqual(joint, "A" if bonus else None)
+            self.assertEqual(totals["A"]["weight"], 3 if bonus else 2 if identity == "UNVERIFIED" else 1)
+            self.assertEqual(totals["C"]["weight"], 1)
+            self.assertNotIn("ABSTAIN", totals)
+            if second == "B":
+                self.assertEqual(totals["B"]["weight"], 1)
+
     def test_half_vote_and_clear_margin(self):
         for totals, expected in [([3, 3], True), ([3, 3.5, 1.5], True), ([4, 3], False), ([6], False)]:
             self.assertEqual(panel.close_margin({k: {"weight": w} for k, w in enumerate(totals)}), expected)

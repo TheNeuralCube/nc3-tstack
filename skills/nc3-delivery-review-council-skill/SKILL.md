@@ -39,7 +39,7 @@ Python 3.11+ and Git for repositories. Run `python -B scripts/panel.py --help` f
 
 | Version | Change |
 |---|---|
-| 0.3.0 | Resolve families for each new run. Astra and Fable each have 1.5 advisory weight in both profiles. |
+| 0.3.0 | Resolve families for each new run. Both profiles give Astra and Fable a half-vote bonus each only on agreement. |
 | 0.2.0 | Adds an explicit seven-voter profile and round-bound replies. Start new runs with matching versions. |
 | 0.1.0 | Independent loop, panel, full council and architecture adjudication, with pinned inputs and receipts. |
 

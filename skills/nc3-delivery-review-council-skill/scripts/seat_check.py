@@ -256,7 +256,8 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
     return dict(catalog_sha256=hashlib.sha256(json.dumps(capabilities, sort_keys=True).encode()).hexdigest(),
                 seven_roster_sha256=roster_hash, tier=actual, requested_tier=tier, architecture=architecture, required=required,
                 voters=len(voters), makers=len({v["maker"] for v in voters}), members=len(selected),
-                advisory_weight=sum(s["weight"] for s in voters),
+                maximum_advisory_weight=sum(s["weight"] for s in voters) if
+                all(any(s["family"] == name for s in voters) for name in ("astra", "fable")) else len(voters),
                 risk=risk, budget=5 if risk else 3,
                 authors=[dict(model=a, maker=maker(a)) for a in authors], arbiter=arbiter,
                 arbiter_is_author=canon(arbiter) in names, barred=sorted(banned),
