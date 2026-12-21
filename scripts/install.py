@@ -169,25 +169,55 @@ def install(home, pin):
             raise
 
 
+def retirement_folder(home, pin):
+    root = (home / INDEX).parent / "retired"
+    if os.name != "nt":
+        return root / pin
+    # A directory rename can succeed even when its children become unreadable.
+    # Include untracked cache files and empty directories that move with the tree.
+    entries = [(item.relative_to(home), item.is_dir())
+               for _, folder in targets(home) for item in folder.rglob("*")]
+    for key in (pin, pin[:24]):
+        dest = root / key
+        if all(len(str((dest / rel).absolute()).encode("utf-16-le")) // 2 < (248 if directory else 260)
+               for rel, directory in entries):
+            return dest
+    raise ValueError("Windows retirement paths too long, nothing moved")
+
+
 def retire(home):
     meta = check(home)
     index = home / INDEX
-    retired = index.parent / "retired" / meta["pin"]
+    retired = retirement_folder(home, meta["pin"])
     no_links(retired)
     retired.mkdir(parents=True, exist_ok=False)
     moved = []
+    parents = set()
     try:
-        for _, dest in targets(home):
+        for name, dest in targets(home):
             restore = retired / dest.relative_to(home)
             restore.parent.mkdir(parents=True, exist_ok=True)
+            parents.add(restore.parent)
             dest.rename(restore)
             moved.append((dest, restore))
-        index.rename(retired / "installed.json")
+            if hashes(members(restore)) != meta["files"][name]:
+                raise ValueError(f"Retirement verification failed: {restore}")
+        receipt = retired / "installed.json"
+        index.rename(receipt)
+        moved.append((index, receipt))
+        if json.loads(receipt.read_bytes()) != meta:
+            raise ValueError("Retirement receipt changed")
     except BaseException:
         for dest, restore in reversed(moved):
             restore.rename(dest)
+        # Only remove empty directories from this attempt so a retry can succeed.
+        for parent in parents:
+            parent.rmdir()
+            parent.parent.rmdir()
+        retired.rmdir()
         raise
     print(f"RETIRED {retired}")
+    return retired
 
 
 def main():

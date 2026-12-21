@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -78,13 +79,51 @@ class InstallTests(unittest.TestCase):
 
     def test_retire_preserves_all_bytes(self):
         inst.install(self.home, self.pin)
-        inst.retire(self.home)
+        copy = inst.retire(self.home)
+        if sys.platform != "win32" or len(str(self.home).encode("utf-16-le")) // 2 <= 70:
+            self.assertEqual(copy, self.index.parent / "retired" / self.pin)
         self.assertFalse(self.index.exists())
         self.assertFalse(any(p.exists() for p in self.targets))
-        copy = self.index.parent / "retired" / self.pin
         self.assertEqual(json.loads((copy / "installed.json").read_bytes())["pin"], self.pin)
         for name, folder in inst.targets(copy):
             self.assertEqual(inst.members(folder), inst.payload()[1][name])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows path limits")
+    def test_long_home_cli_retirement(self):
+        home = self.home / ("p" * max(1, 89 - len(str(self.home))))
+        cli = [sys.executable, "-B", str(inst.ROOT / "scripts/install.py"), "--home", str(home)]
+        subprocess.run([*cli, "--pin", self.pin], check=True, capture_output=True)
+        result = subprocess.run([*cli, "--uninstall"], check=True, capture_output=True, text=True)
+        retired = Path(result.stdout.splitlines()[-1].removeprefix("RETIRED "))
+        self.assertEqual(retired, (home / inst.INDEX).parent / "retired" / self.pin[:24])
+        self.assertEqual(json.loads((retired / "installed.json").read_bytes())["pin"], self.pin)
+        for name, folder in inst.targets(retired):
+            self.assertEqual(inst.members(folder), inst.payload()[1][name])
+        self.assertFalse((home / inst.INDEX).exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows path limits")
+    def test_unsupported_retirement_stops_before_move(self):
+        home = self.home / ("p" * max(1, 139 - len(str(self.home))))
+        inst.install(home, self.pin)
+        with patch.object(Path, "rename") as move:
+            with self.assertRaisesRegex(ValueError, "paths too long"):
+                inst.retire(home)
+            move.assert_not_called()
+        self.assertEqual(inst.check(home)["pin"], self.pin)
+
+    def test_failed_retirement_verification_rolls_back(self):
+        inst.install(self.home, self.pin)
+        original = inst.members
+
+        def unreadable(folder):
+            if folder.is_relative_to(self.index.parent / "retired"):
+                raise OSError("unreadable copy")
+            return original(folder)
+
+        with patch.object(inst, "members", unreadable), self.assertRaisesRegex(OSError, "unreadable"):
+            inst.retire(self.home)
+        self.assertEqual(inst.check(self.home)["pin"], self.pin)
+        inst.retire(self.home)
 
     def test_archive_rejects_unlisted_material(self):
         real = inst.members
