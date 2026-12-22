@@ -22,7 +22,7 @@ def sha(data):
 
 def no_links(path):
     for p in (path, *path.parents):
-        if p.is_symlink() or (p.exists() and getattr(p.lstat(), "st_file_attributes", 0)
+        if p.is_symlink() or (os.path.lexists(p) and getattr(p.lstat(), "st_file_attributes", 0)
                               & stat.FILE_ATTRIBUTE_REPARSE_POINT):
             raise ValueError(f"Refusing to traverse a linked installation path: {p}")
 
@@ -190,6 +190,8 @@ def retire(home):
     index = home / INDEX
     retired = retirement_folder(home, meta["pin"])
     no_links(retired)
+    if retired.exists():
+        raise ValueError("Retirement already exists for this pin. Preserve it separately before retiring again.")
     retired.mkdir(parents=True, exist_ok=False)
     moved = []
     parents = set()

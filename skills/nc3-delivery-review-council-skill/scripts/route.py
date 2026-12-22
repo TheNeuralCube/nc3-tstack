@@ -6,9 +6,9 @@ import sys
 
 def route(text):
     s = text.strip().casefold().replace("’", "'")
+    s = re.sub(r'“[^”]*”|"[^"]*"|`[^`]*`|(?<!\w)\'[^\']*\'(?!\w)', "", s).strip()
     if re.search(r"\b(no|skip|avoid|never|without|don't|do not|cancel|stop|not|cannot|can't|hold off)\b", s):
         return "none"
-    s = re.sub(r'“[^”]*”|"[^"]*"|`[^`]*`|(?<!\w)\'[^\']*\'(?!\w)', "", s).strip()
     if not s or re.match(r"^(what|why|when|how|did|does|is|was|has|the|our|show|list|explain)\b", s):
         return "none"
     s = re.sub(r"^(?:(?:please|can you|could you|would you|let's|run|start|use|launch|ask|set up|the|a|an)\s+)+", "", s)

@@ -41,7 +41,7 @@ def inside(root, name):
     path = root
     for part in p.parts:
         path /= part
-        if (path.is_symlink() or path.exists()) and not plain(path):
+        if os.path.lexists(path) and not plain(path):
             raise ValueError(f"Refusing a linked path: {path}")
     return path
 

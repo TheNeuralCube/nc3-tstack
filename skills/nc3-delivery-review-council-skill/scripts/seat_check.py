@@ -164,7 +164,7 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
          sol=False, jester=False, required=0, roster=None, risk=None, require_all=False, seven_roster_path=None):
     if risk and (tier != "loop" or risk not in RISKS):
         raise ValueError("Extended review is only for a specified high-risk loop")
-    if os.environ.get("USERNAME", "").lower().startswith("w-"):
+    if any(os.environ.get(key, "").lower().startswith("w-") for key in ("USERNAME", "USER")):
         raise ValueError("Worker: review vendor policy is not configured")
     if tier not in {"loop", "panel", "full"} or (architecture and tier != "full"):
         raise ValueError("Architecture finals require the full tier")
@@ -197,7 +197,7 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
         raise ValueError("Repeated model in roster")
     if sum(bool(s.get("jester")) for s in rows) > 1 or len(rows) > 26:
         raise ValueError("Only one nonvoting challenger is supported")
-    if any(s["jester"] and version(s["family"], arbiter) is not None for s in rows):
+    if blocked(arbiter):
         raise ValueError("The Jester cannot arbitrate")
     if require_all:
         if required:
