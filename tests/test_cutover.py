@@ -155,6 +155,19 @@ class Profiles(unittest.TestCase):
             legacy.restore(self.home, install.PAIR, digest)
         self.assertFalse(src.exists())
 
+    def test_restore_requires_inactive_profile_and_recreates_parent(self):
+        src = self.seed(".codex", "council")
+        digest = legacy.plan(self.home, install.PAIR)["digest"]
+        legacy.retire(self.home, install.PAIR, digest)
+        src.parent.rmdir()
+        index = self.home / install.INDEX
+        index.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "replacement still active"):
+            legacy.restore(self.home, install.PAIR, digest)
+        index.unlink()
+        legacy.restore(self.home, install.PAIR, digest)
+        self.assertEqual((src / "SKILL.md").read_bytes(), b"fixture")
+
     def test_move_failure_is_retryable(self):
         src = [self.seed(h, "council") for h in legacy.HOMES]
         digest = legacy.plan(self.home, install.PAIR)["digest"]

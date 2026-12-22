@@ -319,6 +319,8 @@ class Export:
     # .......................................................... preparation
 
     def _refused(self, path):
+        # Outside the approved boundary aborts the export. Additional operator
+        # exclusions within it can instead be reported as refused worktrees.
         authorized(path)
         return any(is_under(path, r) for r in self.roots)
 
@@ -1204,6 +1206,9 @@ def port_status(folder):
 
 
 def main(argv=None):
+    if sys.version_info < (3, 12):
+        print("This exporter requires Python 3.12 or later.", file=sys.stderr)
+        return 2
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:  # pragma: no cover

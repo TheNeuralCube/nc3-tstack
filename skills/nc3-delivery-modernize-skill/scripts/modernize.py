@@ -59,10 +59,11 @@ def receipt(lane):
                 tracked=paths("status", "--porcelain=v1", "-uno"),
                 flagged=[s[2:] for s in paths("ls-files", "-v") if s.startswith("S ") or s[0].islower()],
                 untracked=paths("ls-files", "--others", "--exclude-standard"),
-                ignored=paths("ls-files", "--others", "--ignored", "--exclude-standard"))
+                ignored=paths("ls-files", "--others", "--ignored", "--exclude-standard", "--directory"))
 
 
 def facts(lane, base):
+    require(isinstance(base, str) and base.strip(), "Need a base")
     source = receipt(lane)
     tip = source["head"]
     target = git(lane, "rev-parse", "--verify", "--end-of-options", base+"^{commit}").strip()
@@ -87,11 +88,15 @@ def rehearse(lane, base, out, mode, published):
                                "-c", "user.name=Rehearsal", "-c", "user.email=test@example.invalid",
                                *args], capture_output=True, timeout=120, check=True)
     (out / "before.json").write_text(json.dumps(f, indent=2), encoding="utf8")
-    run("clone", "--no-local", "--no-checkout", "--", str(lane.resolve()), str(clone))
-    run("-C", str(clone), "checkout", "--detach", f["rollback"])
     try:
+        # Fetch exactly the two commits, including detached or remote-tracking tips.
+        fmt = git(lane, "rev-parse", "--show-object-format").strip()
+        run("init", "--object-format=" + fmt, "--", str(clone))
+        run("-C", str(clone), "fetch", "--no-tags", "--no-recurse-submodules", "--",
+            str(lane.resolve()), f["rollback"], f["base"])
+        run("-C", str(clone), "checkout", "--detach", f["rollback"])
         run("-C", str(clone), mode, "--no-edit" if mode == "merge" else "--rebase-merges", f["base"])
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         f["state"] = "HOLD"
     else:
         f["candidate"] = receipt(clone)
@@ -102,7 +107,7 @@ def rehearse(lane, base, out, mode, published):
     return f
 
 
-if __name__ == "__main__":
+def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["facts","receipt","rebase","merge","close"])
     p.add_argument("--lane", type=Path)
@@ -120,9 +125,18 @@ if __name__ == "__main__":
     if args.action == "receipt":
         result = receipt(args.lane)
     elif args.action == "facts":
+        if not args.base:
+            p.error("facts requires --base")
         result = facts(args.lane, args.base)
     else:
         require(args.out and args.base, "Need base and output")
         result = rehearse(args.lane, args.base, args.out, args.action, not args.unpublished)
     print(json.dumps(result))
     sys.exit(int(result.get("state") == "HOLD"))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        sys.exit(f"Unable to complete the request: {error}")

@@ -13,6 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "nc3-delivery-revie
 from outbound_check import check, body, model_token_ok, HARNESS, private_terms, scan_push
 
 
+CLOSURE = re.compile(
+    r"\b(fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))(?::\s*|\s+)"
+    r"([A-Z]+-\d+|(?:[\w.-]+/[\w.-]+)?#\d+)", re.I)
+
+
 def validate(title, description, terms, closes=None):
     require(title.strip() and len(title.strip().splitlines()) == 1 and description.strip(), "Missing title or body")
     require(not check(title, terms) and not check(description, terms), "Outbound scan failed")
@@ -26,7 +31,7 @@ def validate(title, description, terms, closes=None):
     for line in lines[:-1]:
         require(not re.search(r"Created with |Co-Authored-By:|Generated (?:by|with) (?:Codex|Claude|Cursor|T3)", line, re.I),
                 "Duplicate attribution")
-    for match in re.finditer(r"\b(fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\s+([A-Z]+-\d+|#\d+)", body(title)+"\n"+text, re.I):
+    for match in CLOSURE.finditer(body(title)+"\n"+text):
         require(match[1] == "Fixes" and match[2] == closes, "Unapproved closure")
     return dict(title=digest(title), body=digest(description))
 
@@ -40,8 +45,8 @@ def splice(original, block, terms):
     text, section = body(original), body(block).strip()
     require(section and not check(block, terms) and not any(m in section for m in (OPEN, CLOSE)),
             "Invalid review block")
-    require(not re.search(r"(?im)^\s*(?:~~~|\x60{3})|\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\s+(?:[A-Z]+-\d+|#\d+)",
-                          section), "Review block cannot change issue state or open a fence")
+    require(not CLOSURE.search(section) and not re.search(r"(?m)^\s*(?:~~~|\x60{3})", section),
+            "Review block cannot change issue state or open a fence")
     markers = []
     fence = model = None
     offset = 0
@@ -76,7 +81,7 @@ def update(repo, request, manifest, original, block, terms, output):
     require(all(re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", request[k]) for k in ("head", "base")),
             "Pin head and base")
     pin = pr_check(manifest, repo, request["base"], request["head"])
-    content = (f"Reviewed {request['head']} against {request['base']} ({pin})\n\n".encode() + block)
+    content = (f"Snapshot matched {request['head']} against {request['base']} ({pin})\n\n".encode() + block)
     result = splice(original, content, terms)
     if result == original:
         return dict(action="UNCHANGED")
@@ -88,6 +93,8 @@ def update(repo, request, manifest, original, block, terms, output):
 
 
 def prepare(repo, request, terms):
+    require(request.get("head_owner", request["repo"].split("/")[0]) == request["repo"].split("/")[0],
+            "Fork requests require separate review")
     branch = git(repo, "symbolic-ref", "--short", "HEAD").strip()
     head = git(repo, "rev-parse", "HEAD").strip()
     require(branch == request["branch"] != request["base_branch"] and head == request["head"], "Branch moved")
@@ -115,7 +122,7 @@ def prepare(repo, request, terms):
                 existing=matches[0]["number"] if matches else None, action="REVIEW_EXISTING" if matches else "DRAFT")
 
 
-if __name__ == "__main__":
+def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["check", "prepare", "update"])
     p.add_argument("--title", type=Path)
@@ -146,3 +153,10 @@ if __name__ == "__main__":
         require(request["repo"] == args.repo, "Wrong repository")
         result.update(prepare(args.checkout, request, terms))
     print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        sys.exit(f"Unable to complete the request: {error}")

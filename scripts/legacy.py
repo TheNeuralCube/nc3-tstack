@@ -160,11 +160,15 @@ def restore(home, selected, digest):
     manifest = folder / "manifest.json"
     no_links(manifest)
     record = json.loads(manifest.read_bytes())
-    if fingerprint(record) != digest or any(state == "selected" for _, state in inspect(home, selected)):
+    no_links(home / INDEX)
+    if (os.path.lexists(home / INDEX) or fingerprint(record) != digest
+            or any(state == "selected" for _, state in inspect(home, selected))):
         raise ValueError("Retirement record changed or replacement still active")
     pairs = moves(home, selected, record, folder, reverse=True)
     if set(folder.iterdir()) != {manifest, *(src for src, _, _ in pairs)}:
         raise ValueError("Unexpected retirement entries")
+    for _, dst, _ in pairs:
+        dst.parent.mkdir(parents=True, exist_ok=True)
     transfer(pairs)
     manifest.unlink()
     folder.rmdir()

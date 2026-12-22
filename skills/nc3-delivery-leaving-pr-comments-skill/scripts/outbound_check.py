@@ -106,6 +106,11 @@ def check(raw, terms, as_json=False, login=None):
     return hits
 
 
+def review_diff(repo, base, head):
+    return git(repo, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv",
+               "--src-prefix=a/", "--dst-prefix=b/", base + "..." + head)
+
+
 def anchor(diff, path, line, side):
     require(side in ("LEFT", "RIGHT") and type(line) is int and line > 0, "Bad anchor")
     active = False
@@ -114,9 +119,9 @@ def anchor(diff, path, line, side):
         if row.startswith("diff --git "):
             active, old, left = False, None, None
         elif old is None and row.startswith("--- "):
-            left = row[4:].removeprefix("a/")
+            left = row[4:].removesuffix("\t").removeprefix("a/")
         elif old is None and row.startswith("+++ "):
-            active = (left if side == "LEFT" else row[4:].removeprefix("b/")) == path
+            active = (left if side == "LEFT" else row[4:].removesuffix("\t").removeprefix("b/")) == path
         elif active and row.startswith("@@ "):
             m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", row)
             old, new = int(m[1]), int(m[2])
@@ -184,7 +189,7 @@ def main():
             if review.get("comments"):
                 require(args.base and args.head and review.get("commit_id") == args.head, "Stale review")
                 require(all(re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", x) for x in (args.base, args.head)), "Pin commits")
-                diff = git(".", "diff", "--no-ext-diff", "--no-textconv", args.base+"..."+args.head)
+                diff = review_diff(".", args.base, args.head)
                 for item in review["comments"]:
                     require(anchor(diff, item["path"], item["line"], item["side"]), "Invalid inline target")
         print(json.dumps(dict(file=f.name, sha256=digest(raw), hits=hits)))

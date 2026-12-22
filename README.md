@@ -96,7 +96,7 @@ For a dry check, request just the roster and eligible seats. A full review needs
 
 ## Local installation and verification
 
-Use Python 3.11 or later. Reviewing a Git checkout also needs Git. Run the following in the source checkout. Use the pin from a verified package. Test a new package first with `--home` pointing to a disposable profile.
+Use Python 3.12 or later for this sequence, including the cutover tests. The council pair alone supports Python 3.11. Reviewing a Git checkout also needs Git. Run the following in the source checkout. Use the pin from a verified package. Test a new package first with `--home` pointing to a disposable profile.
 
 ```powershell
 python -B tests/check_repo.py --release
@@ -111,7 +111,7 @@ python -B scripts/install.py --home <disposable-profile> --pin <verified-content
 python -B scripts/install.py --home <disposable-profile> --check
 ```
 
-The ZIP is a runtime inventory. Use the source checkout for the installer and compare its content pin with an independently verified package. Omission of `--home` selects the current user. The default profile writes only the pair into the Codex and Claude Code user skill directories. It records every file hash in `~/.nc3-tstack/installed.json`. An existing, changed or unrecognized copy stops installation. Verified repeated installs leave the files in place. `--uninstall` moves the verified pair and manifest into local retirement storage. It preserves other jobs. No task runs on a schedule. Remote releases, the wider cutover and retirement of old commands are separate decisions.
+The ZIP is a runtime inventory. Use the source checkout for the installer and compare its content pin with an independently verified package. Omission of `--home` selects the current user. The default profile writes only the pair into the Codex and Claude Code user skill directories. It records every file hash in `~/.nc3-tstack/installed.json`. An existing, changed or unrecognized copy stops installation. Verified repeated installs leave the files in place. `--uninstall` moves the verified pair and manifest into local retirement storage. It preserves other jobs. Restore an already retired pin before reusing it. A second retirement never overwrites the first copy. No task runs on a schedule. Remote releases, the wider cutover and retirement of old commands are separate decisions.
 
 The optional Windows and Ubuntu workflow runs only on manual dispatch. Tests use generated documents, local temporary repositories and simulated replies. The route corpus tests local classification. Actual host activation requires separately captured event files. The release check requires the complete catalog, upstream mappings, runtime allowlists and dependency closure. It cannot certify live host behavior.
 

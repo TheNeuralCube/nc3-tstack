@@ -22,10 +22,12 @@ JOBS = {
 
 def delivery_job(text):
     value = text.strip().casefold().replace("’", "'")
+    value = re.sub(r'“[^”]*”|"[^"]*"|`[^`]*`|(?<!\w)\'[^\']*\'(?!\w)', "", value).strip()
     if re.search(r"\b(?:no|not|skip|hold|stop now|never|avoid|don't|cancel|without)\b", value):
         return None
     value = re.sub(r"^(?:please |can you |could you |would you |run |start |use )+", "", value)
-    if re.search(r"\b(?:means?|example|quoted|definition|tutorial|documentation)\b", value):
+    if re.search(r"\b(?:means?|quoted|definition)\b", value) or re.match(
+            r"^council pack (?:status|results|history)\b", value):
         return None
     for name, pattern in JOBS.items():
         if re.match(rf"^(?:[/$]nc3-delivery-{name}-skill|{pattern})\b", value):

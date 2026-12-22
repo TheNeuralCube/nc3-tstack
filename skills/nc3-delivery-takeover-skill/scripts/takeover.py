@@ -25,6 +25,7 @@ def replacement(source, slug):
             and source.get("state") == "OPEN" and source.get("other_writer") is False,
             "Incomplete source or competing owner")
     validate(source)
+    require(isinstance(source.get("branch"), str) and source["branch"].strip(), "Missing source branch")
     taken = {source["branch"]}
     for field in ("local_branches", "remote_branches", "open_pr_branches"):
         require(isinstance(source[field], list), "Missing branch inventory")
@@ -65,6 +66,8 @@ def recheck(saved, current, owner):
     require(saved["authors"] == old["authors"] and saved["credit"] ==
             f"Continues #{old['number']} by {old['author']}", "Changed attribution")
     for field in ("base", "branch", "base_branch", "head_owner"):
+        if field == "branch" and old.get(field) is None:
+            continue  # An optional branch may first appear in the fresh replacement record.
         require(current.get(field) == old.get(field), "Source changed: " + field)
     for field in ("repo", "number", "head", "state", "author", "authors", "complete", "other_writer"):
         require(current[field] == old[field], "Source changed: " + field)
@@ -73,7 +76,7 @@ def recheck(saved, current, owner):
                 original_close=False)
 
 
-if __name__ == "__main__":
+def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["claim","recheck","credit","replacement"])
     p.add_argument("--slug")
@@ -90,3 +93,10 @@ if __name__ == "__main__":
             require(args.slug, "Need --slug")
             state.update(replacement(dict(source, open_items=state["open_items"]), args.slug))
         print(json.dumps(state))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        sys.exit(f"Unable to complete the request: {error}")

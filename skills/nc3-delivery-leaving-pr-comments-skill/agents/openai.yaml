@@ -1,4 +1,4 @@
 interface:
   display_name: "Leaving PR Comments"
-  short_description: "Check attributed PR comments, replies and inline targets before "
+  short_description: "Check PR comment attribution and inline targets"
   default_prompt: "Use $nc3-delivery-leaving-pr-comments-skill to check my named target locally and report the next step."

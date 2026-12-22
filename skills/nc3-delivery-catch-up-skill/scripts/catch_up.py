@@ -41,7 +41,7 @@ def assess(record, lane=None):
     return result
 
 
-if __name__ == "__main__":
+def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("record", type=Path)
     p.add_argument("--lane", type=Path)
@@ -50,3 +50,10 @@ if __name__ == "__main__":
     record = json.loads(args.record.read_bytes())
     result = close_plan(record, args.close_issue, "issue") if args.close_issue else assess(record, args.lane)
     print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        sys.exit(f"Unable to complete the request: {error}")

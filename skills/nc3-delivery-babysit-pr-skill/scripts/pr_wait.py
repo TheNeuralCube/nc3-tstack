@@ -32,9 +32,10 @@ def readiness(first, last, expect=(), merge_only=False):
             blocked.add("closed, automatic merge, queue or missing permission state")
         if merge_only:
             continue
-        if row["draft"] is not False or row["unresolved"] != 0 or row["changes_requested"] is not False:
+        if (row["draft"] is not False or type(row["unresolved"]) is not int
+                or row["unresolved"] != 0 or row["changes_requested"] is not False):
             blocked.add("draft or review objection")
-        if row["merge_state"] not in ("CLEAN", "BLOCKED", "HAS_HOOKS") or row["base_drift"] is not False:
+        if row["merge_state"] not in ("CLEAN", "HAS_HOOKS") or row["base_drift"] is not False:
             blocked.add("base drift or merge state")
         checks = row["checks"]
         required = row["required"]
@@ -123,7 +124,7 @@ if __name__ == "__main__":
         first, last = json.loads(args.reads.read_bytes())
         if args.once or args.merge_state:
             state, reasons = readiness(first, last, args.expect, args.merge_state)
-            result = dict(state=state, reasons=reasons, next_read=deadline(last, reasons))
+            result = dict(state=state, reasons=reasons, next_read=None if args.merge_state else deadline(last, reasons))
         else:
             require(args.owner, "Identify the owner")
             prior = json.loads(args.previous.read_bytes()) if args.previous else {}

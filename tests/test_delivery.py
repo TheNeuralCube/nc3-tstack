@@ -144,6 +144,62 @@ class Suite(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pr_body.splice(first,block,["private-phrase"])
 
+    def test_ignored_tree_is_one_pending_entry(self):
+        self.fixture()
+        self.commit(".gitignore","cache/\n")
+        cache = self.repo / "cache"
+        cache.mkdir()
+        for i in range(15):
+            (cache / str(i)).write_bytes(b"example")
+        self.assertEqual(modernize.receipt(self.repo)["ignored"], ["cache/"])
+
+    def test_remote_tracking_only_base_and_detached_topic(self):
+        self.fixture()
+        self.git("switch","-q","trunk")
+        base=self.commit("remote-only.md","remote")
+        self.git("update-ref","refs/remotes/origin/trunk",base)
+        self.git("switch","-q","--detach","topic")
+        self.git("branch","-f","trunk","trunk^")
+        tip=self.commit("detached.md","local")
+        proof=modernize.rehearse(self.repo,"origin/trunk",self.root/"candidate","merge",True)
+        self.assertEqual((proof["state"],proof["base"],proof["rollback"]),("REVIEW",base,tip))
+        self.assertEqual(self.git("rev-parse","HEAD"),tip)
+
+    def test_protection_state_and_thread_count(self):
+        for change in (dict(merge_state="BLOCKED"),dict(unresolved=False)):
+            with self.subTest(change=change):
+                row=dict(self.state,**change)
+                self.assertEqual(pr_wait.readiness(dict(row,observed=30),row)[0],"BLOCKED")
+
+    def test_replacement_after_claim_without_branch(self):
+        src=dict(self.state,author="demo",authors=["demo"],open_items=["A"],complete=True,other_writer=False)
+        run=takeover.claim(self.root/"claims",src,"owner")
+        fresh=self.root/"fresh.json"
+        fresh.write_text(json.dumps(dict(src,branch="topic",refs_complete=True,local_branches=[],
+                                         remote_branches=[],open_pr_branches=[])))
+        raw=subprocess.check_output([sys.executable,"-B",takeover.__file__,"replacement","--source",fresh,
+                                     "--run",run,"--slug","pump","--owner","owner"])
+        self.assertEqual(json.loads(raw)["branch"],"takeover/12-pump")
+        claimed=takeover.claim(self.root/"other",dict(src,branch="original"),"owner")
+        with self.assertRaisesRegex(ValueError,"Source changed"):
+            takeover.recheck(json.loads(claimed.read_bytes()),dict(src,branch="changed"),"owner")
+
+    def test_other_issue_closures_require_authority(self):
+        valid=b"Topic\n## Verification\nReplay passed\nCreated with Codex."
+        for line in (b"Fixes: #12",b"Closes example/orchard#12"):
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError,"closure"):
+                pr_body.validate(line,valid,[])
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError,"issue state"):
+                pr_body.splice(valid,line,[])
+
+    def test_non_ascii_inline_anchor(self):
+        f=self.fixture()
+        path="space d'été.txt"
+        head=self.commit(path,"new example\n")
+        self.git("config","diff.mnemonicPrefix","true")
+        diff=scan.review_diff(self.repo,f["base"],head)
+        self.assertTrue(scan.anchor(diff,path,1,"RIGHT"))
+
     def test_protection_and_workflow_evidence(self):
         def state(row):
             return pr_wait.readiness(dict(row,observed=30),row)[0]
@@ -174,7 +230,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(pr_body.prepare(self.repo,f,[])["action"],"DRAFT")
         pr=dict(f,head_owner="example",number=12)
         self.assertEqual(pr_body.prepare(self.repo,dict(f,open_prs=[pr]),[])["existing"],12)
-        for change in (dict(paths=[]),dict(head=f["base"]),dict(repo="other/target")):
+        for change in (dict(paths=[]),dict(head=f["base"]),dict(repo="other/target"),dict(head_owner="fork")):
             with self.assertRaises(ValueError):
                 pr_body.prepare(self.repo,dict(f,**change),[])
         self.git("add","-N","plan.md")
@@ -327,6 +383,22 @@ class Suite(unittest.TestCase):
                 hub_port.inspect_component(self.repo,"skill",False)
             with self.assertRaises(hub_port.Refused):
                 hub_port.authorized(self.root.parent)
+
+    def test_pack_includes_opted_in_opinions_and_checks_vault(self):
+        out = self.root / "nested" / "reading"
+        pack.build({"R-test-FINAL.md": b"Result", "R-test-OPINION.md": b"Opinion"}, out)
+        guide = (out / "START-HERE.html").read_text(encoding="utf8")
+        self.assertIn("Select R-test-FINAL.md, R-test-OPINION.md", guide)
+        (self.root / "council-vault.zip").touch()
+        with self.assertRaisesRegex(ValueError, "Open arena"):
+            pack.select(self.root / "final-blueprint", "arena", False)
+
+    def test_delivery_intent(self):
+        from select_skill import delivery_job
+        self.assertEqual(delivery_job('File a PR for the documentation update'), "file-pr")
+        self.assertEqual(delivery_job('Draft a PR comment: "do not merge"'), "leaving-pr-comments")
+        self.assertIsNone(delivery_job("Council pack status"))
+        self.assertIsNone(delivery_job("Do not draft a PR comment"))
 
     def test_pack_refresh_and_drift(self):
         root=self.root/"run"
