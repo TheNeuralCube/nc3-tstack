@@ -388,6 +388,8 @@ class Export:
                 wt.missing = True
             elif not wt.bare and self._refused(os.path.realpath(wt.path)):
                 wt.refused = True
+        # Worktree listings can use a different spelling from operator exclusions.
+        self.worktree_roots = exclusion_roots(w.path for w in self.worktrees if w.readable)
         main = self.worktrees[0]
         if main.bare:
             base = os.path.basename(self.common.rstrip("\\/"))
@@ -455,8 +457,8 @@ class Export:
     def excluded(self, rel):
         if is_private(rel):
             return True
-        return any(is_under(os.path.join(w.path, rel), root)
-                   for root in self.roots for w in self.worktrees if w.readable)
+        return any(is_under(os.path.join(path, rel), root)
+                   for root in self.roots for path in self.worktree_roots)
 
     def check_tracked(self):
         # Both sides of staged changes matter, including deleted files.

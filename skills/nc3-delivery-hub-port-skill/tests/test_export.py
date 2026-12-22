@@ -480,6 +480,26 @@ class ExportPolicy(unittest.TestCase):
         self.assertFalse(os.path.exists(self.run_dir))
         self.assertEqual(before, tree_digest(self.src))
 
+    def test_worktree_reported_by_alias(self):
+        from scripts import hub_port
+        from tests.gitfixture import GIT
+
+        target = self.sb.path("linked")
+        self.sb.git("worktree", "add", "-q", "--detach", target, "main", cwd=self.src)
+        alias = self.sb.path("alias")
+        self.sb.junction(alias, target)
+        rows = self.sb.git("worktree", "list", "--porcelain", "-z", cwd=self.src).stdout
+        worktrees = hub_port.parse_worktrees(rows)
+        # Recent Git resolves the junction. Model a listing retaining its spelling.
+        worktrees[1].path = alias
+        ex = hub_port.Export(GIT, self.src, self.run_dir, "test", True, [],
+                             [os.path.join(target, "base.txt")])
+        with patch.dict(os.environ, NC3_PORT_ROOT=self.sb.root), \
+                patch.object(hub_port, "parse_worktrees", return_value=worktrees):
+            ex.prepare()
+            self.assertTrue(ex.excluded("base.txt"))
+            self.assertFalse(ex.excluded("other.txt"))
+
     def test_refuse_via_junction(self):
         self.sb.junction(self.sb.path("alias"), self.src)
         self.sb.commit(self.src, "prior", {"internal/a.txt": "fictional"})
