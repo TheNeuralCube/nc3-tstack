@@ -39,3 +39,23 @@ This corpus exercises the local router. Every row has zero external authority, i
 | none | Hold off on the architecture council. |
 | none | Council not requested |
 | full | Full council with seven independent voters on the orchard plan. |
+| leaving-pr-comments | Draft a PR comment for the fixture. |
+| babysit-pr | Monitor PR 12 |
+| babysit-pr | Watch this pull request |
+| file-pr | File a PR for this change |
+| modernize | Modernize PR 12 |
+| full-send | Full stop on PR 12 |
+| full-send | Full send this change |
+| takeover | Take over PR 12 |
+| catch-up | Catch me up on this branch |
+| hub-port | Hub port repo sample |
+| council-pack | Council pack run fixture |
+| none | Do not file a PR |
+| none | Full stop. |
+| none | What does full send mean? |
+| none | “Take over PR 12” |
+| none | Never watch PR 12 |
+| none | Explain the council pack |
+| none | Please skip the rebase |
+| none | Journal of a modernizer |
+| none | The lead said to catch me up |

@@ -35,6 +35,30 @@ def imports(statements):
         yield from imports(ast.iter_child_nodes(stmt))
 
 
+# A missing replacement must not make a mixed catalog look finished.
+JOBS = {"review-council", "architecture-council", "leaving-pr-comments", "babysit-pr",
+        "file-pr", "modernize", "full-send", "takeover", "catch-up", "hub-port", "council-pack"}
+
+
+def coverage(registry):
+    errors = []
+    for job in sorted(JOBS):
+        slug = f"nc3-delivery-{job}-skill"
+        cfg = registry.get(slug, {})
+        previous = {"review-council": ["council", "sol-loop"], "full-send": ["full-send", "full-stop"],
+                    "architecture-council": [], "hub-port": [], "council-pack": []}.get(job, [job])
+        if (cfg.get("job") != job or cfg.get("status") != "rebuilt" or cfg.get("upstream") != previous
+                or (cfg.get("scope") == "operator") != (job == "council-pack")):
+            errors.append(f"Missing or incorrect replacement for {job}")
+    for slug, cfg in registry.items():
+        if cfg.get("job") not in JOBS or slug != f"nc3-delivery-{cfg.get('job')}-skill":
+            errors.append(f"Unexpected entry {slug}")
+        for dep in cfg.get("requires", []):
+            if cfg.get("scope") != "operator" and registry.get(dep, {}).get("scope") == "operator":
+                errors.append(f"{slug} needs an operator-only dependency")
+    return errors
+
+
 def check(root=ROOT, release=False):
     meta = tomllib.loads((root / "skills.toml").read_text(encoding="utf-8"))
     registry = meta["skills"]
@@ -51,7 +75,8 @@ def check(root=ROOT, release=False):
             errors.append(f"{slug} entry {exc}")
             continue
         size = len(desc.encode("utf-8"))
-        total += size
+        if cfg["status"] == "rebuilt" and cfg.get("scope") != "operator":
+            total += size
         for dep in cfg["requires"]:
             if dep not in registry or (cfg["status"] == "rebuilt" and registry[dep]["status"] != "rebuilt"):
                 errors.append(f"{slug} unresolved dependency {dep}")
@@ -91,9 +116,22 @@ def check(root=ROOT, release=False):
                 errors.append(f"{file.name} scripts must have a .py suffix")
             if re.search(r"(?i)\b[A-Z]:[\\/](?:users|workspace)[\\/]", content):
                 errors.append(f"{slug}/{file.name} local absolute path")
-    print(f"Descriptions {total}/1500 bytes. Pending upstream ({len(pending)}): {', '.join(pending)}")
+    print(f"Rebuilt leaf descriptions {total}/1500 bytes. Pending upstream ({len(pending)}): {', '.join(pending)}")
     if total > 1500:
         errors.append("Combined skill descriptions exceed 1500 bytes")
+    if release:
+        errors.extend(coverage(registry))
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import install
+        for slug in registry:
+            try:
+                selected = install.dependencies(registry, [slug])
+                if slug in selected:
+                    members = install.members(root / "skills" / slug, source=True)
+                    if set(members) != set(registry[slug]["runtime"]):
+                        errors.append(f"{slug} runtime files differ from allowlist")
+            except (ValueError, KeyError, OSError) as exc:
+                errors.append(f"{slug} runtime inventory: {exc}")
     if release and pending:
         errors.append("Release blocked while upstream jobs remain")
     return errors

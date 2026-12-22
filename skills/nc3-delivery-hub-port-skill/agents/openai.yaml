@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hub Port"
+  short_description: "Assess a staged component or verify a checkout backup"
+  default_prompt: "Use $nc3-delivery-hub-port-skill to check my named target locally and report the next step."

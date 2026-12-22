@@ -100,6 +100,13 @@ class InstallTests(unittest.TestCase):
         for name, folder in inst.targets(retired):
             self.assertEqual(inst.members(folder), inst.payload()[1][name])
         self.assertFalse((home / inst.INDEX).exists())
+        wrong = self.pin[:-1] + ("0" if self.pin[-1] != "0" else "1")
+        rejected = subprocess.run([*cli, "--restore", wrong], capture_output=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertTrue(retired.is_dir())
+        subprocess.run([*cli, "--restore", self.pin], check=True, capture_output=True)
+        self.assertEqual(inst.check(home)["pin"], self.pin)
+        self.assertFalse(retired.exists())
 
     @unittest.skipUnless(sys.platform == "win32", "Windows path limits")
     def test_unsupported_retirement_stops_before_move(self):

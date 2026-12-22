@@ -1,0 +1,4 @@
+interface:
+  display_name: "Full Send"
+  short_description: "Coordinate a direct delivery request through proof, review and r"
+  default_prompt: "Use $nc3-delivery-full-send-skill to check my named target locally and report the next step."
