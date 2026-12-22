@@ -216,6 +216,36 @@ class Files(unittest.TestCase):
                *args]
         return subprocess.run(cmd, check=True, capture_output=True).stdout.decode().strip()
 
+    def test_many_plain_paths_use_bounded_git_calls(self):
+        self.git("init", "-q")
+        names = [f"item {i}.txt" for i in range(32)]
+        for name in names:
+            (self.src / name).write_bytes(b"unchanged\n")
+        self.git("add", "--", *names)
+        self.git("commit", "-qm", "plain")
+        (self.src / names[5]).write_bytes(b"modified\n")
+        with patch.object(snap, "git", wraps=snap.git) as calls:
+            data = snap.capture(self.src, names, None)
+        self.assertEqual(set(data["changed"]), {names[5]})
+        self.assertEqual(data["files"][names[5]]["blob"], self.git("hash-object", names[5]))
+        self.assertLessEqual(calls.call_count, 10)
+
+    def test_git_blob_matches_path_rules(self):
+        self.git("init", "-q")
+        self.git("config", "core.autocrlf", "true")
+        (self.src / ".gitattributes").write_bytes(b"*.id ident\n*.dat -text\n*.enc working-tree-encoding=UTF-16\n")
+        (self.src / "f.id").write_bytes(b"$Id: example $\n")
+        (self.src / "f.dat").write_bytes(b"abc\r\n")
+        (self.src / "f.enc").write_bytes("hello\n".encode("utf-16"))
+        (self.src / "empty").write_bytes(b"")
+        self.git("add", ".")
+        self.git("commit", "-qm", "filters")
+        names = [self.file.name, "f.id", "f.dat", "f.enc", "empty"]
+        data = snap.capture(self.src, names, None)
+        for name in names:
+            self.assertEqual(data["files"][name]["blob"], self.git("hash-object", name), name)
+        self.assertFalse(data["changed"])
+
     def test_plain_and_isolated_test_artifacts(self):
         d = snap.take(self.src, self.dest)
         for _ in range(2):

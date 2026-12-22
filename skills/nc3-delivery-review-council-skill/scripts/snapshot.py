@@ -109,6 +109,32 @@ def index_modes(repo):
     return modes
 
 
+def plain_blobs(root, names):
+    """Find files with no attributes. Let Git handle any possible conversion."""
+    if len(names) < 4:
+        return set(), None
+    fmt = git(root, "rev-parse", "--show-object-format").decode().strip()
+    if fmt not in ("sha1", "sha256"):
+        return set(), None
+    paths_in = b"".join(name.encode() + b"\0" for name in names)
+    attrs = git(root, "check-attr", "-z", "--all", "--stdin", data=paths_in)
+    rows = attrs.split(b"\0")
+    if rows[-1] or (len(rows) - 1) % 3:
+        raise ValueError("Unexpected Git attribute output")
+    return names.difference(row.decode() for row in rows[:-1:3]), fmt
+
+
+def blob_id(root, name, data, plain_names, fmt):
+    # Git's autocrlf cannot change bytes without CR. Always pass the same
+    # captured bytes to Git if attributes or line endings could matter.
+    if name not in plain_names or b"\r" in data:
+        return git(root, "hash-object", f"--path={name}", "--stdin", data=data).decode().strip()
+    blob = hashlib.new(fmt, usedforsecurity=False)
+    blob.update(f"blob {len(data)}\0".encode("ascii"))
+    blob.update(data)
+    return blob.hexdigest()
+
+
 def capture(root, selected, base, out=None):
     repo = (root / ".git").exists()
     files, changed, previous, modes, untracked = {}, {}, {}, {}, set()
@@ -133,6 +159,10 @@ def capture(root, selected, base, out=None):
                 raise ValueError(f"Missing, ignored or untracked scope entry: {name}")
         names.intersection_update(selected)
         previous = {k: v for k, v in previous.items() if k in selected}
+    if repo:
+        plain_names, fmt = plain_blobs(root, names)
+        filemode = (os.name != "nt" and
+                    git(root, "config", "--bool", "core.filemode", codes=(0, 1)).strip() == b"true")
     for name in sorted(names):
         path = inside(root, name)
         if not path.exists() and name in modes:
@@ -145,9 +175,9 @@ def capture(root, selected, base, out=None):
             mode = modes.get(name, "100644")
             if mode not in ("100644", "100755"):
                 raise ValueError(f"Unsupported Git mode {mode} for {name}")
-            if os.name != "nt" and git(root, "config", "--bool", "core.filemode", codes=(0, 1)).strip() == b"true":
+            if filemode:
                 mode = "100755" if path.stat().st_mode & stat.S_IXUSR else "100644"
-            oid = git(root, "hash-object", f"--path={name}", "--stdin", data=data).decode().strip()
+            oid = blob_id(root, name, data, plain_names, fmt)
             item = dict(blob=oid, mode=mode)
             record.update(item)
             if previous.get(name) != item:
@@ -166,9 +196,10 @@ def capture(root, selected, base, out=None):
             changed[name] = None
         options = ["--no-ext-diff", "--no-textconv", "--no-renames", "--binary", "--no-color"]
         before = base or git(root, "hash-object", "-t", "tree", "--stdin").decode().strip()
-        diff = git(root, "diff", *options, before, "--", *selected)
+        chunks = [git(root, "diff", *options, before, "--", *selected)]
         for name in sorted(untracked & files.keys()):
-            diff += git(root, "diff", "--no-index", *options, "--", "/dev/null", name, codes=(0, 1))
+            chunks.append(git(root, "diff", "--no-index", *options, "--", "/dev/null", name, codes=(0, 1)))
+        diff = b"".join(chunks)
         if out:
             (out / "change.diff").write_bytes(diff)
     return dict(schema="review-snapshot/1", source=str(root), git=repo, head=head,
