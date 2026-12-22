@@ -1285,6 +1285,10 @@ def final_docs(claim_ids=("D-02-1",), axes=range(1, 9), result="TESTED: got b", 
                                   [[f"{a}. axis{a}", "R02", f"why{a}", "TESTED: reran"] for a in axes])),
         ("Disputed Claims Resolved", resolved),
         ("Operator Decisions Applied", [applied + " " + para("od", 300)]),
+        ("Open Questions for the Operator", ["No questions remain."]),
+        ("Panel", ["All fictional replies recorded."]),
+        ("Panel Input That Changed a Ruling", ["No changes."]),
+        ("Panel Input Rejected", ["None."]),
     ])
     return synthesis, spec, log
 
@@ -1466,6 +1470,13 @@ class FinalTests(GateCase):
 
     def test_final_spec_sources_never_say_mine(self):
         self.final_fails(r"FAIL 02-master-architecture-spec-v1-0\.md: .*MINE", source="MINE")
+
+    def test_final_log_requires_panel_section_even_with_panel_input(self):
+        folder = self.begin()
+        log = folder / FINAL[2]
+        write(log, log.read_text(encoding="utf-8").replace("## Panel\n", "## Other\n"))
+        self.final("render")
+        self.assertIn('missing or empty section "Panel"', out(self.final("verify")))
 
     def test_final_log_applies_every_operator_decision(self):
         self.final_fails(r"FAIL 03-council-adjudication-log\.md: .*Operator Decisions Applied.*F-1",

@@ -1074,7 +1074,7 @@ def cmd_init(args):
     maker = identity(args)
     provider, model, harness = args.provider.strip(), args.model.strip(), args.harness.strip()
     if cfg["question"].get("seven_roster_sha256") and (
-            cfg.get("baseline_dir") or re.search("grok|xai", f"{maker} {model} {provider}", re.I)):
+            baseline_dir(arena, cfg) is not None or re.search("grok|xai", f"{maker} {model} {provider}", re.I)):
         raise GateError("Seven-seat mode requires a fresh arena and eligible participants")
     if not slugify(provider) or not slugify(model) or not harness:
         raise GateError("--provider, --model and --harness must each name something")
@@ -1096,6 +1096,8 @@ def cmd_init(args):
     notes = []
     if (arena / VAULT_NAME).is_file():
         _, notes = vault_restore(arena)
+        if cfg["question"].get("seven_roster_sha256") and baseline_dir(arena, cfg) is not None:
+            raise GateError("Seven-seat mode requires a fresh arena without earlier baselines")
     number = next_round_number(arena)
     packed = vault_pack(arena)
     slug = slugify(f"{provider} {model}")
@@ -1811,7 +1813,7 @@ def cmd_init_final(args):
     maker = identity(args)
     provider, model, harness = args.provider.strip(), args.model.strip(), args.harness.strip()
     if cfg["question"].get("seven_roster_sha256") and (
-            cfg.get("baseline_dir") or re.search("grok|xai", f"{maker} {model} {provider}", re.I)):
+            baseline_dir(arena, cfg) is not None or re.search("grok|xai", f"{maker} {model} {provider}", re.I)):
         raise GateError("Seven-seat mode requires a fresh arena and eligible participants")
     if not slugify(provider) or not slugify(model) or not harness:
         raise GateError("--provider, --model and --harness must each name something")
@@ -1822,6 +1824,8 @@ def cmd_init_final(args):
     notes = []
     if (arena / VAULT_NAME).is_file():
         _, notes = vault_restore(arena)
+        if cfg["question"].get("seven_roster_sha256") and baseline_dir(arena, cfg) is not None:
+            raise GateError("Seven-seat mode requires a fresh arena without earlier baselines")
     folder = arena / FINAL_DIR
     if folder.exists() and any(folder.iterdir()):
         raise GateError(f"FINAL_EXISTS: {folder} already holds a final pass. If it is yours, run: "
@@ -2022,6 +2026,11 @@ def verify_final(folder, arena, cfg):
                 check_scoring(lines, name, fails, cfg)
                 check_resolved_claims(lines, name, claims, fails)
                 check_decisions_applied(lines, name, decision_ids(arena), fails)
+                for title in ("Open Questions for the Operator", "Panel",
+                              "Panel Input That Changed a Ruling", "Panel Input Rejected"):
+                    section = find_section(lines, "^" + re.escape(title) + "$")
+                    if not section or not has_content("\n".join(section[1])):
+                        fails.append(f'{name}: missing or empty section "{title}"')
         for fail in fails:
             report.fail(fail)
     markdown = {n: read_text(folder / n) for n in FINAL_FILES if (folder / n).is_file()}

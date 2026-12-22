@@ -164,6 +164,21 @@ class Seating(unittest.TestCase):
     def test_explicit_exclusions(self):
         self.assertNotIn("xAI", {s["maker"] for s in self.full(excluded=["grok-4.7"])["seats"].values()})
 
+    def test_worker_posix(self):
+        with patch.dict(os.environ, {"USER": "w-build"}, clear=True), self.assertRaisesRegex(ValueError, "Worker"):
+            self.full()
+
+    def test_jester_variants(self):
+        for arbiter in ("grok-4.7-preview", "grok-4.7-xhigh", "Grok"):
+            with self.subTest(arbiter=arbiter), self.assertRaises(ValueError):
+                seats.plan(capabilities(), tier="full", architecture=True,
+                           authors=["claude-opus-5-5"], arbiter=arbiter)
+
+    def test_quoted_title(self):
+        from route import route
+        self.assertEqual(route('Full council on the "no-downtime" plan'), "full")
+        self.assertEqual(route('Do not run "full council"'), "none")
+
     def test_worker_stops(self):
         with patch.dict(os.environ, USERNAME="w-build"), self.assertRaisesRegex(ValueError, "Worker"):
             self.full()
@@ -280,6 +295,12 @@ class Files(unittest.TestCase):
             shutil.copy(path, folder)
         with self.assertRaisesRegex(ValueError, "Stale"):
             panel.seal_round(self.run_dir)
+
+    def test_explicit_stuck(self):
+        self.start()
+        self.review(1, finding="A")
+        result = panel.finish(self.run_dir, dict(verdict="STUCK", arbiter="gpt-6.2-sol", evidence="unresolved"))
+        self.assertIn("review-council: STUCK", result)
 
     def test_panel_approved(self):
         self.start()

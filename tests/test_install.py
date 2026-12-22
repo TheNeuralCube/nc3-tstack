@@ -40,6 +40,17 @@ class InstallTests(unittest.TestCase):
             self.assertTrue((path / "SKILL.md").is_file())
             self.assertFalse(list(path.rglob("test_*.py")))
 
+    def test_repeat_retirement_preserves_both_copies(self):
+        inst.install(self.home, self.pin)
+        inst.retire(self.home)
+        old = inst.retirement_folder(self.home, self.pin) / "installed.json"
+        before = old.read_bytes()
+        inst.install(self.home, self.pin)
+        with self.assertRaisesRegex(ValueError, "Retirement already exists"):
+            inst.retire(self.home)
+        self.assertEqual(old.read_bytes(), before)
+        self.assertEqual(inst.check(self.home)["pin"], self.pin)
+
     def test_unknown_path_is_never_replaced(self):
         other = self.targets[-1]
         other.mkdir(parents=True)

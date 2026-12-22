@@ -318,7 +318,7 @@ def finish(run, ruling, decision=None):
     verdict = ruling["verdict"]
     if last["stuck"] or ruling.get("disputes_after_two_replies"):
         verdict = "STUCK"
-    elif not full and (blockers or shoulds or any(
+    elif not full and verdict != "STUCK" and (blockers or shoulds or any(
             b["attempts"][-1].get("verdict") != "APPROVE" for k, b in last["ballots"].items()
             if not plan["seats"][k]["jester"])):
         verdict = "STUCK" if len(rounds) == plan["budget"] else "CHANGES"

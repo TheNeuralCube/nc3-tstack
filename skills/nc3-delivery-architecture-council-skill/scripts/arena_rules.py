@@ -1,6 +1,7 @@
 """Project-neutral question schema and the read-only side of the review receipt protocol."""
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
@@ -26,7 +27,7 @@ def safe_path(root, name):
     current = root
     for part in rel.parts:
         current = current / part
-        require(not current.is_symlink() and not (current.exists() and
+        require(not current.is_symlink() and not (os.path.lexists(current) and
                 getattr(current.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT),
                 f"Links are not allowed in the arena: {name}")
     return current

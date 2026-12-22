@@ -141,6 +141,17 @@ class Flow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Excluded|Duplicate"):
                 panel.seat_check.plan(self.caps, **self.kw)
 
+    def test_seven_excludes_discovered_baseline(self):
+        self.seven()
+        self.configure([1, 2])
+        self.cfg["question"]["seven_roster_sha256"] = panel.content(self.roster)
+        self.cfg.pop("baseline_dir", None)
+        self.config.write_text(json.dumps(self.cfg))
+        (self.arena / "sealed-baselines" / "previous").mkdir(parents=True)
+        for command, identity in [("init-final", self.arbiter), ("init", self.author)]:
+            with self.subTest(command=command):
+                self.check(command, "--arena", self.arena, *identity, error="fresh arena")
+
     def test_two_blind_designs_and_three_seven_voter_rounds(self):
         self.seven()
         axes = [1, 2]
