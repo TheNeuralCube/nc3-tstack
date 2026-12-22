@@ -388,6 +388,10 @@ class Export:
                 wt.missing = True
             elif not wt.bare and self._refused(os.path.realpath(wt.path)):
                 wt.refused = True
+        # Worktrees share history. Skipping one folder cannot exclude its commits
+        # from other branch, stash or reflog bundles.
+        if not self.inventory_only and any(w.refused for w in self.worktrees):
+            raise Held("An excluded worktree shares repository history. No export written.")
         # Worktree listings can use a different spelling from operator exclusions.
         self.worktree_roots = exclusion_roots(w.path for w in self.worktrees if w.readable)
         main = self.worktrees[0]

@@ -480,6 +480,31 @@ class ExportPolicy(unittest.TestCase):
         self.assertFalse(os.path.exists(self.run_dir))
         self.assertEqual(before, tree_digest(self.src))
 
+    def excluded_worktree(self, *args):
+        linked = self.sb.path("linked")
+        self.sb.git("worktree", "add", "-q", *args, linked, "main", cwd=self.src)
+        self.sb.commit(linked, "linked only", {"local.txt": "fictional"})
+        return linked
+
+    def test_excluded_detached_worktree(self):
+        linked = self.excluded_worktree("--detach")
+        self.held("--refuse", linked)
+
+    def test_excluded_branch_worktree(self):
+        linked = self.excluded_worktree("-b", "topic")
+        self.held("--refuse", linked)
+
+    def test_excluded_worktree_inventory(self):
+        linked = self.excluded_worktree("-b", "topic")
+        before = tree_digest(self.src, linked)
+        code, out, err = self.invoke("--inventory-only", "--refuse", linked)
+        self.assertEqual(code, 0, out + err)
+        folder = os.path.join(self.run_dir, "export", "src")
+        manifest = load_manifest(folder)
+        self.assertTrue(manifest["inventory"]["worktrees"][1]["refused"])
+        self.assertEqual(os.listdir(folder), ["manifest.json"])
+        self.assertEqual(before, tree_digest(self.src, linked))
+
     def test_worktree_reported_by_alias(self):
         from scripts import hub_port
         from tests.gitfixture import GIT
