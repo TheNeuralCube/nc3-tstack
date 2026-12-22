@@ -110,7 +110,7 @@ def index_modes(repo):
 
 
 def plain_blobs(root, names):
-    """Find files with no attributes. Let Git handle any possible conversion."""
+    """Identify paths that need no conversion beyond line endings."""
     if len(names) < 4:
         return set(), None
     fmt = git(root, "rev-parse", "--show-object-format").decode().strip()
@@ -121,12 +121,15 @@ def plain_blobs(root, names):
     rows = attrs.split(b"\0")
     if rows[-1] or (len(rows) - 1) % 3:
         raise ValueError("Unexpected Git attribute output")
-    return names.difference(row.decode() for row in rows[:-1:3]), fmt
+    # Text and eol rules cannot alter bytes without CR on the way into Git.
+    # Keep the path-aware Git fallback for filters, encodings and Id expansion.
+    conversions = {b"filter", b"ident", b"working-tree-encoding"}
+    converted = {rows[i].decode() for i in range(0, len(rows) - 1, 3) if rows[i + 1] in conversions}
+    return names - converted, fmt
 
 
 def blob_id(root, name, data, plain_names, fmt):
-    # Git's autocrlf cannot change bytes without CR. Always pass the same
-    # captured bytes to Git if attributes or line endings could matter.
+    # Feed Git the captured bytes whenever conversion is possible.
     if name not in plain_names or b"\r" in data:
         return git(root, "hash-object", f"--path={name}", "--stdin", data=data).decode().strip()
     blob = hashlib.new(fmt, usedforsecurity=False)

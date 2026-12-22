@@ -217,6 +217,13 @@ class Files(unittest.TestCase):
         return subprocess.run(cmd, check=True, capture_output=True).stdout.decode().strip()
 
     def test_many_plain_paths_use_bounded_git_calls(self):
+        self.check_many_paths()
+
+    def test_many_paths_with_text_attributes_use_bounded_git_calls(self):
+        (self.src / ".gitattributes").write_bytes(b"* text=auto eol=lf\n")
+        self.check_many_paths()
+
+    def check_many_paths(self):
         self.git("init", "-q")
         names = [f"item {i}.txt" for i in range(32)]
         for name in names:
