@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Council"
+  short_description: "Review a pinned change or judge sealed designs"
+  default_prompt: "Use $nc3-delivery-review-council-skill to preflight a full review of the attached plan and report eligible seats and gaps before dispatch."

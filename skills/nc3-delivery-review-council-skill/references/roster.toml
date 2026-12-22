@@ -1,0 +1,36 @@
+# Resolve each family against its assigned provider at run start.
+[[seat]]
+family = "astra"
+provider = "codex"
+option = "reasoningEffort"
+effort = "xhigh"
+
+[[seat]]
+family = "fable"
+provider = "claudeAgent"
+option = "effort"
+effort = "xhigh"
+
+[[seat]]
+family = "neon"
+provider = "antigravity"
+option = "thought_level"
+effort = "xhigh"
+
+[[seat]]
+family = "opus"
+provider = "claudeAgent"
+option = "effort"
+effort = "xhigh"
+
+[[seat]]
+family = "sol"
+provider = "codex"
+option = "reasoningEffort"
+effort = "xhigh"
+
+[[seat]]
+family = "grok"
+provider = "cursor"
+option = "reasoning_effort"
+effort = "xhigh"

@@ -1,0 +1,108 @@
+# Only rebuilt packages are included in the local Council distribution.
+start = "1a1d7b076a633d31a33b2f3b984b7f9a9351246d"
+version = "0.3.0"
+
+[skills.nc3-delivery-review-council-skill]
+runtime = [
+  "LICENSE",
+  "SKILL.md",
+  "agents/openai.yaml",
+  "modes/full.md",
+  "modes/loop.md",
+  "modes/panel.md",
+  "references/council.md",
+  "references/makers.toml",
+  "references/roster.toml",
+  "references/run.md",
+  "references/seat-brief.md",
+  "scripts/panel.py",
+  "scripts/route.py",
+  "scripts/seat_check.py",
+  "scripts/snapshot.py",
+]
+job = "review-council"
+upstream = ["council", "sol-loop"]
+status = "rebuilt"
+requires = []
+
+[skills.nc3-delivery-architecture-council-skill]
+runtime = [
+  "SKILL.md",
+  "agents/openai.yaml",
+  "assets/arena/AGENTS.md",
+  "assets/arena/README.md",
+  "assets/arena/brief.md",
+  "assets/arena/council-arena.json",
+  "assets/arena/operator-decisions.md",
+  "assets/arena/rubric.md",
+  "modes/challenger.md",
+  "modes/final-arbiter.md",
+  "scripts/arena_rules.py",
+  "scripts/council_gate.py",
+  "scripts/new_arena.py",
+  "scripts/render_briefing.py",
+]
+job = "architecture-council"
+upstream = []
+status = "rebuilt"
+requires = ["nc3-delivery-review-council-skill"]
+
+[skills.babysit-pr]
+job = "babysit-pr"
+upstream = ["babysit-pr"]
+status = "upstream"
+requires = ["leaving-pr-comments"]
+
+[skills.catch-up]
+job = "catch-up"
+upstream = ["catch-up"]
+status = "upstream"
+requires = ["leaving-pr-comments"]
+
+[skills.council]
+job = "council"
+upstream = ["council"]
+status = "upstream"
+requires = []
+
+[skills.file-pr]
+job = "file-pr"
+upstream = ["file-pr"]
+status = "upstream"
+requires = ["leaving-pr-comments"]
+
+[skills.full-send]
+job = "full-send"
+upstream = ["full-send"]
+status = "upstream"
+requires = ["sol-loop","file-pr","babysit-pr"]
+
+[skills.full-stop]
+job = "full-stop"
+upstream = ["full-stop"]
+status = "upstream"
+requires = ["full-send"]
+
+[skills.leaving-pr-comments]
+job = "leaving-pr-comments"
+upstream = ["leaving-pr-comments"]
+status = "upstream"
+requires = []
+
+[skills.modernize]
+job = "modernize"
+upstream = ["modernize"]
+status = "upstream"
+requires = ["leaving-pr-comments"]
+
+[skills.sol-loop]
+job = "sol-loop"
+upstream = ["sol-loop"]
+status = "upstream"
+requires = []
+
+[skills.takeover]
+job = "takeover"
+upstream = ["takeover"]
+status = "upstream"
+requires = ["modernize","file-pr","babysit-pr","leaving-pr-comments"]

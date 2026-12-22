@@ -1,0 +1,4 @@
+interface:
+  display_name: "Architecture Council"
+  short_description: "Seal blind designs and adjudicate a final blueprint"
+  default_prompt: "Use $nc3-delivery-architecture-council-skill to prepare a fresh arena for my architecture question and check the roster before any dispatch."
