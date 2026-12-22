@@ -1,0 +1,4 @@
+interface:
+  display_name: "File PR"
+  short_description: "Prepare or verify a pull request against its intended base"
+  default_prompt: "Use $nc3-delivery-file-pr-skill to check my named target locally and report the next step."

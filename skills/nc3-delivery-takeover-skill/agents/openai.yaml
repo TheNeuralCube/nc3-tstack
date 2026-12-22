@@ -1,0 +1,4 @@
+interface:
+  display_name: "Takeover"
+  short_description: "Continue named work with explicit ownership and credit"
+  default_prompt: "Use $nc3-delivery-takeover-skill to check my named target locally and report the next step."

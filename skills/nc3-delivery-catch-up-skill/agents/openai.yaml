@@ -1,0 +1,4 @@
+interface:
+  display_name: "Catch Up"
+  short_description: "Reconstruct the state of named work and report what remains"
+  default_prompt: "Use $nc3-delivery-catch-up-skill to check my named target locally and report the next step."

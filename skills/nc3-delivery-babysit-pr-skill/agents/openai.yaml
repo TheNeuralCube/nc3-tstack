@@ -1,0 +1,4 @@
+interface:
+  display_name: "Babysit PR"
+  short_description: "Watch or monitor a PR read-only"
+  default_prompt: "Use $nc3-delivery-babysit-pr-skill to check my named target locally and report the next step."

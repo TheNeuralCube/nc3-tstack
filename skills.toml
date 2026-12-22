@@ -1,4 +1,4 @@
-# Only rebuilt packages are included in the local Council distribution.
+# Only rebuilt packages are eligible for the local distribution.
 start = "1a1d7b076a633d31a33b2f3b984b7f9a9351246d"
 version = "0.3.0"
 
@@ -47,62 +47,66 @@ upstream = []
 status = "rebuilt"
 requires = ["nc3-delivery-review-council-skill"]
 
-[skills.babysit-pr]
-job = "babysit-pr"
-upstream = ["babysit-pr"]
-status = "upstream"
-requires = ["leaving-pr-comments"]
-
-[skills.catch-up]
-job = "catch-up"
-upstream = ["catch-up"]
-status = "upstream"
-requires = ["leaving-pr-comments"]
-
-[skills.council]
-job = "council"
-upstream = ["council"]
-status = "upstream"
-requires = []
-
-[skills.file-pr]
-job = "file-pr"
-upstream = ["file-pr"]
-status = "upstream"
-requires = ["leaving-pr-comments"]
-
-[skills.full-send]
-job = "full-send"
-upstream = ["full-send"]
-status = "upstream"
-requires = ["sol-loop","file-pr","babysit-pr"]
-
-[skills.full-stop]
-job = "full-stop"
-upstream = ["full-stop"]
-status = "upstream"
-requires = ["full-send"]
-
-[skills.leaving-pr-comments]
+[skills.nc3-delivery-leaving-pr-comments-skill]
 job = "leaving-pr-comments"
+status = "rebuilt"
 upstream = ["leaving-pr-comments"]
-status = "upstream"
 requires = []
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/outbound_check.py"]
 
-[skills.modernize]
+[skills.nc3-delivery-babysit-pr-skill]
+job = "babysit-pr"
+status = "rebuilt"
+upstream = ["babysit-pr"]
+requires = ["nc3-delivery-leaving-pr-comments-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/pr_wait.py"]
+
+[skills.nc3-delivery-file-pr-skill]
+job = "file-pr"
+status = "rebuilt"
+upstream = ["file-pr"]
+requires = ["nc3-delivery-review-council-skill", "nc3-delivery-leaving-pr-comments-skill", "nc3-delivery-babysit-pr-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/pr_body.py"]
+
+[skills.nc3-delivery-modernize-skill]
 job = "modernize"
+status = "rebuilt"
 upstream = ["modernize"]
-status = "upstream"
-requires = ["leaving-pr-comments"]
+requires = ["nc3-delivery-leaving-pr-comments-skill", "nc3-delivery-babysit-pr-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/modernize.py"]
 
-[skills.sol-loop]
-job = "sol-loop"
-upstream = ["sol-loop"]
-status = "upstream"
-requires = []
+[skills.nc3-delivery-full-send-skill]
+job = "full-send"
+status = "rebuilt"
+upstream = ["full-send", "full-stop"]
+requires = ["nc3-delivery-leaving-pr-comments-skill", "nc3-delivery-modernize-skill", "nc3-delivery-review-council-skill", "nc3-delivery-file-pr-skill", "nc3-delivery-babysit-pr-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/delivery_gate.py"]
 
-[skills.takeover]
+[skills.nc3-delivery-takeover-skill]
 job = "takeover"
+status = "rebuilt"
 upstream = ["takeover"]
-status = "upstream"
-requires = ["modernize","file-pr","babysit-pr","leaving-pr-comments"]
+requires = ["nc3-delivery-modernize-skill", "nc3-delivery-file-pr-skill", "nc3-delivery-babysit-pr-skill", "nc3-delivery-leaving-pr-comments-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/takeover.py"]
+
+[skills.nc3-delivery-catch-up-skill]
+job = "catch-up"
+status = "rebuilt"
+upstream = ["catch-up"]
+requires = ["nc3-delivery-modernize-skill", "nc3-delivery-leaving-pr-comments-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/catch_up.py"]
+
+[skills.nc3-delivery-hub-port-skill]
+job = "hub-port"
+status = "rebuilt"
+upstream = []
+requires = []
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/hub_port.py"]
+
+[skills.nc3-delivery-council-pack-skill]
+job = "council-pack"
+status = "rebuilt"
+upstream = []
+requires = ["nc3-delivery-leaving-pr-comments-skill"]
+runtime = ["SKILL.md", "agents/openai.yaml", "scripts/council_pack.py"]
+scope = "operator"

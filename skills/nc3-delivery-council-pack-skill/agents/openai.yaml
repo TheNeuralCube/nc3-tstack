@@ -1,0 +1,4 @@
+interface:
+  display_name: "Council Pack"
+  short_description: "Prepare private reading material from closed council runs"
+  default_prompt: "Use $nc3-delivery-council-pack-skill to check my named target locally and report the next step."

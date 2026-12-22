@@ -1,8 +1,9 @@
-"""Package or install only the rebuilt council pair, with a local content pin and rollback."""
+"""Package the council pair or an explicit suite with local content pins and rollback."""
 import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import sys
@@ -14,6 +15,42 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = (".codex", ".claude")
 PAIR = ("nc3-delivery-review-council-skill", "nc3-delivery-architecture-council-skill")
 INDEX = ".nc3-tstack/installed.json"
+COUNCILS = PAIR
+
+
+def dependencies(registry, names):
+    """Return the transitive closure in catalog order. Only rebuilt skills can ship."""
+    complete, visiting = set(), set()
+
+    def visit(name):
+        if name in complete:
+            return
+        if name in visiting or registry.get(name, {}).get("status") != "rebuilt":
+            raise ValueError(f"Unknown, unavailable or cyclic dependency: {name}")
+        visiting.add(name)
+        for callee in registry[name]["requires"]:
+            visit(callee)
+        visiting.remove(name)
+        complete.add(name)
+
+    for name in names:
+        visit(name)
+    return tuple(name for name in registry if name in complete)
+
+
+def select(profile, skills=None):
+    global PAIR
+    registry = tomllib.loads((ROOT / "skills.toml").read_text(encoding="utf-8"))["skills"]
+    if profile == "operator" and any(os.environ.get(k, "").lower().startswith("w-") for k in ("USERNAME", "USER")):
+        raise ValueError("Worker accounts cannot install operator-only skills")
+    allowed = COUNCILS if profile == "councils" else tuple(
+        name for name, cfg in registry.items() if cfg["status"] == "rebuilt"
+        and (profile == "operator" or cfg.get("scope") != "operator"))
+    selected = dependencies(registry, skills.split(",") if skills is not None else allowed)
+    if not selected or not set(selected).issubset(allowed):
+        raise ValueError("Selection outside the requested profile")
+    PAIR = selected
+
 
 
 def sha(data):
@@ -27,6 +64,51 @@ def no_links(path):
             raise ValueError(f"Refusing to traverse a linked installation path: {p}")
 
 
+def login_valid(login):
+    return isinstance(login, str) and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", login)
+
+
+def configure_operator(home, login, identity):
+    """The host supplies an independently verified login record. No network access."""
+    if not login_valid(login) or identity.get("login") != login:
+        raise ValueError("A matching verified operator login is required")
+    root = (home / INDEX).parent
+    path, terms = root / "operator.json", root / "private-terms.txt"
+    backup = root / "operator.json.bak"
+    for target in (path, terms, backup):
+        no_links(target)
+        if target.exists() and not target.is_file():
+            raise ValueError("Expected regular operator files")
+    root.mkdir(parents=True, exist_ok=True)
+    if not terms.exists():
+        with terms.open("xb"):
+            pass
+    if path.exists():
+        old = path.read_bytes()
+        if json.loads(old).get("login") == login:
+            return
+        with backup.open("xb") as out:
+            out.write(old)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        new = Path(tmp) / "operator.json"
+        new.write_bytes((json.dumps({"login": login}) + "\n").encode())
+        new.replace(path)
+
+
+def controls(home):
+    if "nc3-delivery-leaving-pr-comments-skill" not in PAIR:
+        return
+    root = (home / INDEX).parent
+    path, terms = root / "operator.json", root / "private-terms.txt"
+    no_links(path)
+    no_links(terms)
+    if not path.is_file() or not login_valid(json.loads(path.read_bytes()).get("login")):
+        raise ValueError("Set the operator login before installing the comment checker")
+    lines = terms.read_text(encoding="utf-8-sig").splitlines()
+    count = sum(bool(line.strip()) and not line.lstrip().startswith("#") for line in lines)
+    print(f"Private terms: {count}" if count else "WARNING: no private terms configured")
+
+
 def members(folder, source=False):
     no_links(folder)
     if not folder.is_dir():
@@ -38,6 +120,8 @@ def members(folder, source=False):
         if "__pycache__" in rel.parts and item.suffix == ".pyc":
             continue
         if item.is_dir():
+            continue
+        if source and folder.name == "nc3-delivery-hub-port-skill" and rel.parts[0] == "tests":
             continue
         if source and rel.parent.as_posix() == "scripts" and rel.name.startswith("test_"):
             continue
@@ -101,7 +185,12 @@ def targets(home):
             yield name, folder
 
 
-def check(home, expected=None):
+def check(home, expected=None, *, installation=True):
+    if installation:
+        controls(home)
+        if set(PAIR) - set(COUNCILS):
+            from legacy import conflicts
+            conflicts(home, PAIR)
     index = home / INDEX
     no_links(index)
     if not index.is_file():
@@ -134,6 +223,10 @@ def install(home, pin):
     no_links(index)
     if index.exists():
         return check(home, meta)
+    controls(home)
+    if set(PAIR) - set(COUNCILS):
+        from legacy import conflicts
+        conflicts(home, PAIR)
     destinations = list(targets(home))
     for _, dest in destinations:
         if dest.exists():
@@ -186,7 +279,7 @@ def retirement_folder(home, pin):
 
 
 def retire(home):
-    meta = check(home)
+    meta = check(home, installation=False)
     index = home / INDEX
     retired = retirement_folder(home, meta["pin"])
     no_links(retired)
@@ -222,23 +315,94 @@ def retire(home):
     return retired
 
 
+def restore(home, pin):
+    index = home / INDEX
+    no_links(index)
+    if len(pin) != 64 or any(c not in "0123456789abcdef" for c in pin):
+        raise ValueError("Invalid content pin")
+    retired = index.parent / "retired" / pin
+    no_links(retired)
+    if not retired.exists():
+        # Only the folder name is shortened. Validate the full pin below.
+        retired = retired.with_name(pin[:24])
+    old = retired / "installed.json"
+    no_links(old)
+    meta = json.loads(old.read_bytes())
+    if (meta["pin"] != pin or set(meta["files"]) != set(PAIR) or index.exists()
+            or sha(json.dumps(meta["files"], sort_keys=True, separators=(",", ":")).encode()) != pin):
+        raise ValueError("Wrong restore profile or destination")
+    moves = []
+    for name, dest in targets(home):
+        src = retired / dest.relative_to(home)
+        if dest.exists() or hashes(members(src)) != meta["files"][name]:
+            raise ValueError("Restore conflict or drift")
+        moves.append((src, dest))
+    done = []
+    try:
+        for src, dest in [*moves, (old, index)]:
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            if dest.exists():
+                raise ValueError("Restore destination changed")
+            src.rename(dest)
+            done.append((src, dest))
+        check(home, meta)
+    except BaseException:
+        for src, dest in reversed(done):
+            dest.rename(src)
+        raise
+    for src, _ in moves:
+        if src.parent.exists() and not any(src.parent.iterdir()):
+            src.parent.rmdir()
+            if not any(src.parent.parent.iterdir()):
+                src.parent.parent.rmdir()
+    if not any(retired.iterdir()):
+        retired.rmdir()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=["councils","suite","operator"], default="councils")
+    parser.add_argument("--skills", help="Comma-separated folder names within profile, including dependencies")
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--operator", metavar="LOGIN", help="Use an authorized host identity record")
+    parser.add_argument("--identity", type=Path, help="Verified host response with login field")
+    mode.add_argument("--inventory", action="store_true", help="Inspect legacy folders without changes")
+    mode.add_argument("--retire-legacy", metavar="DIGEST", help="Move only reviewed legacy folders")
+    mode.add_argument("--restore-legacy", metavar="DIGEST", help="Restore verified original legacy folders")
     mode.add_argument("--package", type=Path)
     mode.add_argument("--show-pin", action="store_true")
     mode.add_argument("--pin", help="install this exact locally packaged content digest")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--restore", metavar="PIN", help="restore the verified retired profile")
     mode.add_argument("--uninstall", action="store_true", help="move only verified copies to local retirement")
-    parser.add_argument("--home", type=Path, default=Path.home())
+    parser.add_argument("--home", type=Path)
     args = parser.parse_args()
-    home = args.home.absolute()
-    if args.package:
+    select(args.profile, args.skills)
+    if (args.inventory or args.retire_legacy or args.restore_legacy or args.operator) and not args.home:
+        parser.error("Supply an explicit --home")
+    home = (args.home or Path.home()).absolute()
+    if args.profile != "councils" and sys.version_info < (3, 12):
+        parser.error("The full suite requires Python 3.12 or later")
+    if args.inventory or args.retire_legacy or args.restore_legacy:
+        import legacy
+        if args.inventory:
+            print(json.dumps(legacy.plan(home, PAIR), indent=2))
+        elif args.retire_legacy:
+            legacy.retire(home, PAIR, args.retire_legacy)
+        else:
+            legacy.restore(home, PAIR, args.restore_legacy)
+    elif args.operator:
+        if not args.identity:
+            parser.error("Supply the authorized --identity file")
+        configure_operator(home, args.operator, json.loads(args.identity.read_bytes()))
+    elif args.package:
         archive(args.package)
     elif args.show_pin:
         print(manifest(*payload())["pin"])
     elif args.check:
         check(home)
+    elif args.restore:
+        restore(home, args.restore)
     elif args.uninstall:
         retire(home)
     else:

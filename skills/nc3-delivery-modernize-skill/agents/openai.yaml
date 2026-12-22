@@ -1,0 +1,4 @@
+interface:
+  display_name: "Modernize"
+  short_description: "Compare options and rehearse a local branch update"
+  default_prompt: "Use $nc3-delivery-modernize-skill to check my named target locally and report the next step."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Full Send"
+  short_description: "Coordinate delivery through proof, review and readiness checks"
+  default_prompt: "Use $nc3-delivery-full-send-skill to check my named target locally and report the next step."

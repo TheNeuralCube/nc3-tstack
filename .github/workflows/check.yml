@@ -1,4 +1,4 @@
-name: Council source checks
+name: Local suite checks
 on:
   workflow_dispatch:
 permissions:
@@ -17,9 +17,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -B tests/check_repo.py
-      - run: python -B tests/run_triggers.py
       - run: python -B tests/test_install.py
+      - run: python -B tests/test_councils.py
+      - run: python -B skills/nc3-delivery-review-council-skill/scripts/test_review.py
+      - run: python -B skills/nc3-delivery-architecture-council-skill/scripts/test_council_gate.py
+  suite:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -B tests/check_repo.py --release
+      - run: python -B tests/run_triggers.py --matrix
+      - run: python -B tests/test_cutover.py
+      - run: python -B tests/test_install.py
+      - run: python -B tests/test_delivery.py
+      - if: runner.os == 'Windows'
+        working-directory: skills/nc3-delivery-hub-port-skill
+        run: python -B -m unittest discover -v
       - run: python -B tests/test_councils.py
       - run: python -B skills/nc3-delivery-review-council-skill/scripts/test_review.py
       - run: python -B skills/nc3-delivery-architecture-council-skill/scripts/test_council_gate.py
