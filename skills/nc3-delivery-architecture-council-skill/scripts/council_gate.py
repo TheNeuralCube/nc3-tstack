@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import zipfile
 from collections import Counter
@@ -1514,7 +1515,12 @@ def long_path(path):
 
 
 def is_link(entry):
-    return entry.is_symlink() or getattr(entry, "is_junction", lambda: False)()
+    if entry.is_symlink():
+        return True
+    # Python 3.11 has no DirEntry.is_junction(). Inspect the entry without following it.
+    return os.name == "nt" and bool(
+        entry.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 
 def copy_file(src, dest):
