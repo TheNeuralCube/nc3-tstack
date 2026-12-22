@@ -125,11 +125,11 @@ class RichExport(unittest.TestCase):
             cls.roots = (fx["src"], fx["wt"], fx["remote"])
             cls.before = tree_digest(*cls.roots)
             cls.run_dir = cls.sb.path("run")
-            cls.code, cls.out, cls.err = run_script("export", fx["src"], "--out", cls.run_dir,
+            cls.code, cls.out, cls.err = run_script("export", fx["src"], "--allow-remote", "origin", "--out", cls.run_dir,
                                                     "--run", "t1", "--copy", "notes.txt", wrapper=AUDIT)
             cls.after_export = tree_digest(*cls.roots)
             cls.inv_dir = cls.sb.path("inv")
-            cls.icode, cls.iout, cls.ierr = run_script("export", fx["src"], "--out", cls.inv_dir,
+            cls.icode, cls.iout, cls.ierr = run_script("export", fx["src"], "--allow-remote", "origin", "--out", cls.inv_dir,
                                                        "--inventory-only")
             cls.after_inventory = tree_digest(*cls.roots)
             cls.export_dir = os.path.join(cls.run_dir, "export", "src")
@@ -264,7 +264,7 @@ class RichExport(unittest.TestCase):
         self.assertEqual(rows["link/canary.md"][2], "refused:outside")
         with open(os.path.join(self.export_dir, "wt-0", "ignored-other.txt"), encoding="utf-8") as fh:
             text = fh.read()
-        self.assertRegex(text, r"\n\.env\t\d+\t[0-9a-f]{64}\n")
+        self.assertIn("\n.env\t-\trefused:private\n", text)
         self.assertIn("# disposable ignored files (count only): 2", text)
         self.assertNotIn("node_modules/pkg", text)
 
@@ -424,7 +424,7 @@ class ForcePushedRemote(unittest.TestCase):
         sb.git("push", "-q", "-f", "origin", "topic", cwd=other)
         before = tree_digest(src, remote)
         run = sb.path("run")
-        code, out, err = run_script("export", src, "--out", run)
+        code, out, err = run_script("export", src, "--allow-remote", "origin", "--out", run)
         self.assertEqual(code, 0, out + err)
         self.assertEqual(tree_digest(src, remote), before)
         f = parse_first_line(out.splitlines()[0])
@@ -449,7 +449,7 @@ class UnreachableRemote(unittest.TestCase):
         sb.git("remote", "set-url", "origin", sb.path("nowhere.git"), cwd=src)
         before = tree_digest(src)
         run = sb.path("run")
-        code, out, err = run_script("export", src, "--out", run)
+        code, out, err = run_script("export", src, "--allow-remote", "origin", "--out", run)
         self.assertEqual(code, 1, out + err)
         self.assertEqual(tree_digest(src), before)
         f = parse_first_line(out.splitlines()[0])
@@ -457,6 +457,76 @@ class UnreachableRemote(unittest.TestCase):
                          ("HOLD", "exported", "fail", "no", "1"))
         self.assertIn("Held: remote origin could not be read", out)
         self.assertTrue(os.path.isfile(os.path.join(run, "export", "src", "tip-1.bundle")))
+
+
+class ExportPolicy(unittest.TestCase):
+    def setUp(self):
+        self.sb = Sandbox()
+        self.addCleanup(self.sb.cleanup)
+        self.src = self.sb.path("src")
+        self.sb.git("init", "-q", self.src)
+        self.sb.commit(self.src, "base", {"base.txt": "original"})
+        self.run_dir = self.sb.path("result")
+
+    def invoke(self, *args):
+        return run_script("export", self.src, "--out", self.run_dir, *args)
+
+    def held(self, *args):
+        before = tree_digest(self.src)
+        code, out, err = self.invoke(*args)
+        self.assertEqual(code, 3, out + err)
+        self.assertIn("excluded", out.lower())
+        self.assertFalse(os.path.exists(self.run_dir))
+        self.assertEqual(before, tree_digest(self.src))
+
+    def test_private_index(self):
+        self.sb.write(self.src, "journal/staged.txt", "fictional")
+        self.sb.git("add", "journal/staged.txt", cwd=self.src)
+        self.held()
+
+    def test_private_history_after_deletion(self):
+        self.sb.commit(self.src, "prior", {"personal/sealed/old.txt": "fictional"})
+        self.sb.git("rm", "personal/sealed/old.txt", cwd=self.src)
+        self.sb.commit(self.src, "removed")
+        self.held()
+
+    def test_private_reflog_only(self):
+        self.sb.commit(self.src, "prior", {"Soul.md": "fictional"})
+        self.sb.git("reset", "--hard", "HEAD~1", cwd=self.src)
+        self.held()
+
+    def test_private_stash(self):
+        self.sb.write(self.src, ".env.local", "fictional")
+        self.sb.git("stash", "push", "-u", cwd=self.src)
+        self.held()
+
+    def test_operator_exclusion_in_history(self):
+        self.sb.commit(self.src, "prior", {"internal/a.txt": "fictional"})
+        self.sb.git("rm", "internal/a.txt", cwd=self.src)
+        self.sb.commit(self.src, "removed")
+        self.held("--refuse", os.path.join(self.src, "internal"))
+
+    def test_offline_inventory(self):
+        self.sb.git("remote", "add", "origin", self.sb.path("missing.git"), cwd=self.src)
+        code, out, err = self.invoke("--inventory-only")
+        self.assertEqual(code, 0, out + err)
+        m = load_manifest(os.path.join(self.run_dir, "export", "src"))
+        self.assertEqual(m["remotes"], [])
+        self.assertTrue(m["inventory"]["upper_bound"])
+
+    def test_only_selected_remote(self):
+        self.sb.git("remote", "add", "primary", self.sb.bare(), cwd=self.src)
+        self.sb.git("remote", "add", "other", self.sb.path("missing.git"), cwd=self.src)
+        code, out, err = self.invoke("--allow-remote", "primary")
+        self.assertEqual(code, 0, out + err)
+        m = load_manifest(os.path.join(self.run_dir, "export", "src"))
+        self.assertEqual([r["name"] for r in m["remotes"]], ["primary"])
+
+    def test_unknown_remote(self):
+        code, out, err = self.invoke("--allow-remote", "missing")
+        self.assertEqual(code, 2)
+        self.assertIn("remote", out.lower())
+        self.assertFalse(os.path.exists(self.run_dir))
 
 
 class Refusals(unittest.TestCase):

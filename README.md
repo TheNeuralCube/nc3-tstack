@@ -20,7 +20,7 @@ Use Python 3.12+ and Git for the complete suite. The two councils alone support 
 
 ### Exercise the suite
 
-In a trusted source checkout run the tests below. Use a new disposable profile per package and put scratch outside the source. The export tests use local Git remotes and Windows junctions. The export command itself can access configured remote repositories. Verify authority before running it outside the tests.
+In a trusted source checkout run the tests below. Use a new disposable profile per package and put scratch outside the source. The export tests use local Git remotes and Windows junctions. Inventory and export default to offline. Only authorized remote reads may use an explicit --allow-remote NAME for each approved remote. A private path in the index, checked-out commit or bundled history stops the export.
 
 ```powershell
 python -B tests/test_delivery.py -v

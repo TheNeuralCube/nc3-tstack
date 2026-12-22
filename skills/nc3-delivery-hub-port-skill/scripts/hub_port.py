@@ -81,6 +81,7 @@ _STRIP_ENV = frozenset({
 _FIXED_ENV = {
     "GIT_OPTIONAL_LOCKS": "0",
     "GIT_NO_LAZY_FETCH": "1",
+    "GIT_NO_REPLACE_OBJECTS": "1",
     "GIT_TERMINAL_PROMPT": "0",
     "GCM_INTERACTIVE": "never",
     "GIT_PAGER": "cat",
@@ -134,10 +135,12 @@ def _parts(rel):
 
 
 def is_private(rel):
-    """soul.md, anything under a journal folder, anything under personal/sealed."""
+    """Private environment files, soul.md, journals and personal/sealed."""
     parts = _parts(rel)
     if not parts:
         return False
+    if parts[-1] == ".env" or parts[-1].startswith(".env.") and parts[-1] not in (".env.example", ".env.sample"):
+        return True
     if parts[-1] == "soul.md" or "journal" in parts:
         return True
     return any(a == "personal" and b == "sealed" for a, b in zip(parts, parts[1:]))
@@ -289,13 +292,14 @@ def parse_worktrees(raw):
 # ---------------------------------------------------------------- export
 
 class Export:
-    def __init__(self, git_exe, checkout, run_dir, run_id, inventory_only, copies, refuse):
+    def __init__(self, git_exe, checkout, run_dir, run_id, inventory_only, copies, refuse, allow_remote=()):
         self.git_exe = git_exe
         self.checkout_arg = checkout
         self.run_dir = os.path.abspath(run_dir)
         self.run_id = run_id
         self.inventory_only = inventory_only
         self.copy_args = list(copies)
+        self.allow_remote = tuple(dict.fromkeys(allow_remote))
         self.roots = [os.path.abspath(r) for r in REFUSED_ROOTS + tuple(refuse)]
         self.src = Git(git_exe)
         self.name = os.path.basename(os.path.normpath(os.path.abspath(checkout))) or "-"
@@ -408,7 +412,7 @@ class Export:
                 raise Refused("--copy %s is not inside a worktree of this checkout" % c)
             wt = max(owners, key=lambda w: len(w.path))
             rel = os.path.relpath(full, wt.path).replace("\\", "/")
-            if is_private(rel) or ".git" in _parts(rel):
+            if self.excluded(rel) or ".git" in _parts(rel):
                 raise Refused("--copy %s names a private or git path" % c)
             if is_link(full) or not is_under(os.path.realpath(full), os.path.realpath(wt.path)):
                 raise Refused("--copy %s resolves outside its worktree" % c)
@@ -439,6 +443,49 @@ class Export:
                 shutil.copyfile(wt.index_path, wt.index_copy)
         # Belt and braces: a source call that names no index of its own gets one in tmp.
         self.src.env["GIT_INDEX_FILE"] = os.path.join(self.tmp, "index-guard")
+
+    def excluded(self, rel):
+        if is_private(rel):
+            return True
+        return any(is_under(os.path.join(w.path, rel), root)
+                   for root in self.roots for w in self.worktrees if w.readable)
+
+    def check_tracked(self):
+        # Both sides of staged changes matter, including deleted files.
+        for wt in self.worktrees:
+            if not wt.readable:
+                continue
+            for args in [("ls-files", "-z")] + ([("ls-tree", "-rz", "--name-only", wt.head)] if wt.head else []):
+                names = self.src.run(*args, cwd=wt.path, env=wt.env)[1]
+                if any(self.excluded(rel) for rel in zsplit(names)):
+                    raise Held("An excluded path is tracked. No export written.")
+
+    def check_history(self):
+        # Use the scratch repository and the same positive and negative commits
+        # as the bundles. Include merge sides, deleted names and reflog tips.
+        tips = {t["sha"] for t in self.tips} | set(self.reflog_tips)
+        if not tips:
+            return
+        revs = sorted(tips) + ["^" + sha for sha in self.not_set]
+        cmd = [self.tg.exe, *self.tg.cfg, "--git-dir=" + self.scratch, "log", "--stdin",
+               "--root", "-m", "--full-history", "--no-renames", "--no-ext-diff",
+               "--no-textconv", "--no-show-signature", "--format=", "--name-only", "-z"]
+        with tempfile.TemporaryFile(dir=self.tmp) as source:
+            source.write(("\n".join(revs) + "\n").encode("ascii"))
+            source.seek(0)
+            with subprocess.Popen(cmd, env=self.tg.env, stdin=source, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL) as proc:
+                pending = b""
+                try:
+                    for block in iter(lambda: proc.stdout.read(65536), b""):
+                        *paths, pending = (pending + block).split(b"\0")
+                        if any(self.excluded(decode(path)) for path in paths if path):
+                            raise Held("An excluded path occurs in export history. No export written.")
+                    if proc.wait() or pending:
+                        raise Held("Cannot verify the export history. No export written.")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
 
     def check_filters(self):
         rc, out, _ = self.src.run("config", "--get-regexp", r"^filter\..*\.(clean|process)$",
@@ -527,7 +574,13 @@ class Export:
         g = self.src
         heads = [(n[len("refs/heads/"):], c) for n, _s, c in self._refs("refs/heads/") if c]
         tracking = [(n[len("refs/remotes/"):], c) for n, _s, c in self._refs("refs/remotes/") if c]
-        remote_names = g.text("remote", cwd=self.home).split()
+        configured = set(g.text("remote", cwd=self.home).splitlines())
+        remote_names = self.allow_remote
+        if any(not name or name.startswith("-") or name not in configured for name in remote_names):
+            raise Refused("Name each permitted remote exactly as configured")
+        skipped = configured.difference(remote_names)
+        if skipped:
+            self.notes.append("Skipped %d unauthorized remote(s); counts include local history." % len(skipped))
         remotes = []
         for r in remote_names:
             url = g.text("remote", "get-url", r, cwd=self.home, check=False).strip()
@@ -667,7 +720,7 @@ class Export:
         self.inv = {
             "remote": primary["name"] if primary else "none",
             "remote_default": default_name,
-            "upper_bound": bool(missing) or any(r["status"] != "ok" for r in remotes),
+            "upper_bound": bool(skipped or missing) or any(r["status"] != "ok" for r in remotes),
             "not": self.not_set,
             "branches": branches,
             "detached": detached,
@@ -727,7 +780,7 @@ class Export:
             n += 1
 
     def _file_row(self, root_real, root, rel):
-        if is_private(rel):
+        if self.excluded(rel):
             return rel, "-", "refused:private"
         if rel.endswith("/"):
             return rel, "-", "skipped:nested-repo"
@@ -767,7 +820,7 @@ class Export:
                     if e.is_symlink() or junction:
                         yield rel
                     elif e.is_dir(follow_symlinks=False):
-                        if e.name.lower() == ".git" or is_private(rel):
+                        if e.name.lower() == ".git" or self.excluded(rel):
                             yield rel + "/"
                         else:
                             stack.append(rel)
@@ -795,7 +848,7 @@ class Export:
         ignored, disposable = [], 0
         for rel in zsplit(g.run("ls-files", "--others", "--ignored", "--exclude-standard", "--directory",
                                 "-z", cwd=wt.path, env=wt.env)[1]):
-            if is_private(rel):
+            if self.excluded(rel):
                 ignored.append((rel, "-", "refused:private"))
             elif is_disposable(rel):
                 disposable += self._count_files(wt.path, rel)
@@ -806,7 +859,7 @@ class Export:
                 for sub in self._walk(wt.path, rel):
                     if is_disposable(sub):
                         disposable += 1
-                    elif sub.endswith("/") and not is_private(sub):
+                    elif sub.endswith("/") and not self.excluded(sub):
                         ignored.append((sub, "-", "skipped:nested-repo"))
                     else:
                         ignored.append(self._file_row(root_real, wt.path, sub))
@@ -983,10 +1036,13 @@ class Export:
         self.prepare()
         try:
             self.make_dirs()
+            self.check_tracked()
             self.check_filters()
             before = self.snapshot("before")
             self.init_scratch()
             self.inventory()
+            if not self.inventory_only:
+                self.check_history()
             os.makedirs(self.export_dir, exist_ok=True)
             fails = []
             if not self.inventory_only:
@@ -1049,7 +1105,7 @@ def report(ex, verified):
           "detached=%d; %d reflog-only commit(s); %d stash(es); %d dirty worktree(s)."
           % (c["branches"], c["absorbed"], c["detached"], c["reflog_only"], c["stashes"], len(dirty)))
     if ex.inv["upper_bound"]:
-        ev += " remote_missing=%d or an unreadable remote: the counts are an upper bound." % c["remote_missing"]
+        ev += " remote_missing=%d or a skipped or unreadable remote: the counts are an upper bound." % c["remote_missing"]
     lines.append(ev)
     if ex.inventory_only:
         lines.append("Done: manifest.json only; nothing in the checkout changed.")
@@ -1087,7 +1143,7 @@ def cmd_export(a):
         if run_id in (".", "..") or not re.fullmatch(r"[\w.-]+", run_id):
             raise Refused("--run takes letters, digits, '.', '_' and '-' only")
         run_dir = a.out or default_run_dir(run_id)
-        ex = Export(git, a.checkout, run_dir, run_id, a.inventory_only, a.copy or [], a.refuse or [])
+        ex = Export(git, a.checkout, run_dir, run_id, a.inventory_only, a.copy or [], a.refuse or [], a.allow_remote)
         name = ex.name
         verified = ex.run()
     except Refused as e:
@@ -1222,6 +1278,8 @@ def main(argv=None):
     e.add_argument("--run", help="run id (default: a timestamp and the folder name)")
     e.add_argument("--out", help=r"run folder (default: %%LOCALAPPDATA%%\nc3-tstack\runs\<run id>)")
     e.add_argument("--inventory-only", action="store_true", help="write manifest.json only (spec 9.1)")
+    e.add_argument("--allow-remote", action="append", default=[], metavar="NAME",
+                   help="permit reads from this configured remote only (repeatable, default offline)")
     e.add_argument("--copy", action="append", metavar="PATH",
                    help="copy this untracked or ignored file's bytes too (repeatable)")
     e.add_argument("--refuse", action="append", metavar="PATH",
