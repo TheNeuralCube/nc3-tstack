@@ -153,6 +153,25 @@ class Suite(unittest.TestCase):
             (cache / str(i)).write_bytes(b"example")
         self.assertEqual(modernize.receipt(self.repo)["ignored"], ["cache/"])
 
+    def test_pinned_base_behind_branch_tip(self):
+        self.fixture()
+        self.git("switch", "-q", "trunk")
+        base = self.commit("pinned.txt", "include")
+        self.commit("later.txt", "omit")
+        self.git("switch", "-q", "topic")
+        tip = self.git("rev-parse", "HEAD")
+        for version in ("default", "0"):
+            with self.subTest(protocol=version):
+                settings = {} if version == "default" else {
+                    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.version", "GIT_CONFIG_VALUE_0": version}
+                with patch.dict(os.environ, settings):
+                    out = self.root / version
+                    proof = modernize.rehearse(self.repo, base, out, "merge", True)
+                self.assertEqual((proof["state"], proof["base"], proof["rollback"]), ("REVIEW", base, tip))
+                self.assertTrue((out / "candidate/pinned.txt").is_file())
+                self.assertFalse((out / "candidate/later.txt").exists())
+                self.assertEqual(self.git("rev-parse", "HEAD"), tip)
+
     def test_remote_tracking_only_base_and_detached_topic(self):
         self.fixture()
         self.git("switch","-q","trunk")
@@ -453,8 +472,14 @@ class Suite(unittest.TestCase):
             pack.plan(unit,"panel",[])
 
     def test_operator_pack_is_excluded_on_workers(self):
-        with patch.dict(os.environ, USERNAME="w-build"), self.assertRaises(ValueError):
-            install.select("operator")
+        for username, user in (("w-build", "operator"), ("operator", "W-build")):
+            with self.subTest(username=username), patch.dict(os.environ, USERNAME=username, USER=user):
+                with self.assertRaisesRegex(ValueError, "Worker accounts"):
+                    install.select("operator")
+            with self.subTest(user=user), patch.dict(os.environ, USERNAME=username, USER=user):
+                with patch.object(sys, "argv", ["pack", "verify", str(self.root)]):
+                    with self.assertRaisesRegex(ValueError, "Operator only"):
+                        pack.main()
 
     def test_export_status_checks_each_file(self):
         with patch.dict(os.environ, NC3_PORT_ROOT=str(self.root)):

@@ -92,7 +92,8 @@ def rehearse(lane, base, out, mode, published):
         # Fetch exactly the two commits, including detached or remote-tracking tips.
         fmt = git(lane, "rev-parse", "--show-object-format").strip()
         run("init", "--object-format=" + fmt, "--", str(clone))
-        run("-C", str(clone), "fetch", "--no-tags", "--no-recurse-submodules", "--",
+        # Local protocol v0 can reject a pinned base after its branch advances.
+        run("-C", str(clone), "-c", "protocol.version=2", "fetch", "--no-tags", "--no-recurse-submodules", "--",
             str(lane.resolve()), f["rollback"], f["base"])
         run("-C", str(clone), "checkout", "--detach", f["rollback"])
         run("-C", str(clone), mode, "--no-edit" if mode == "merge" else "--rebase-merges", f["base"])

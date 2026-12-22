@@ -7,6 +7,7 @@ each linked worktree and the remote, by path, size and SHA-256.
 import os
 import re
 import unittest
+from unittest.mock import patch
 
 from tests.gitfixture import (Sandbox, bump_mtime, load_manifest, parse_first_line, rmtree,
                               run_script, tree_digest)
@@ -478,6 +479,22 @@ class ExportPolicy(unittest.TestCase):
         self.assertIn("excluded", out.lower())
         self.assertFalse(os.path.exists(self.run_dir))
         self.assertEqual(before, tree_digest(self.src))
+
+    def test_refuse_via_junction(self):
+        self.sb.junction(self.sb.path("alias"), self.src)
+        self.sb.commit(self.src, "prior", {"internal/a.txt": "fictional"})
+        self.sb.git("rm", "internal/a.txt", cwd=self.src)
+        self.sb.commit(self.src, "removed")
+        self.held("--refuse", self.sb.path("alias", "internal"))
+
+    def test_deny_via_junction(self):
+        self.sb.junction(self.sb.path("alias"), self.src)
+        with patch.dict(os.environ, NC3_PORT_DENY=self.sb.path("alias", "base.txt")):
+            self.held("--inventory-only")
+
+    def test_environment_folder(self):
+        self.sb.commit(self.src, "config", {".env/settings": "fictional"})
+        self.held("--inventory-only")
 
     def test_private_index(self):
         self.sb.write(self.src, "journal/staged.txt", "fictional")

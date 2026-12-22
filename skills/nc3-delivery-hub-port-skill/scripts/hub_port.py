@@ -41,8 +41,15 @@ import tempfile
 VERSION = "0.3.0"
 STAMP = "nc3-tstack hub-port " + VERSION
 
-# Private exclusions belong to the operator. An approved source boundary is mandatory.
-REFUSED_ROOTS = tuple(filter(None, os.environ.get("NC3_PORT_DENY", "").split(os.pathsep)))
+
+def exclusion_roots(paths):
+    # Keep the requested spelling and the resolved target. For historical
+    # entries a parent junction may still exist even if the leaf is gone.
+    return tuple(dict.fromkeys(alias for path in paths if path
+                               for alias in (os.path.abspath(path), os.path.realpath(path))))
+
+
+REFUSED_ROOTS = exclusion_roots(os.environ.get("NC3_PORT_DENY", "").split(os.pathsep))
 
 
 def authorized(path):
@@ -139,7 +146,8 @@ def is_private(rel):
     parts = _parts(rel)
     if not parts:
         return False
-    if parts[-1] == ".env" or parts[-1].startswith(".env.") and parts[-1] not in (".env.example", ".env.sample"):
+    if any(part == ".env" or (part.startswith(".env.") and part not in (".env.example", ".env.sample"))
+           for part in parts):
         return True
     if parts[-1] == "soul.md" or "journal" in parts:
         return True
@@ -300,7 +308,7 @@ class Export:
         self.inventory_only = inventory_only
         self.copy_args = list(copies)
         self.allow_remote = tuple(dict.fromkeys(allow_remote))
-        self.roots = [os.path.abspath(r) for r in REFUSED_ROOTS + tuple(refuse)]
+        self.roots = REFUSED_ROOTS + exclusion_roots(refuse)
         self.src = Git(git_exe)
         self.name = os.path.basename(os.path.normpath(os.path.abspath(checkout))) or "-"
         self.holds = []

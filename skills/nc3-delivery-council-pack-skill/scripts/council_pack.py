@@ -244,7 +244,7 @@ def main():
     p.add_argument("--since", type=Path)
     p.add_argument("--with-opinions", action="store_true")
     args = p.parse_args()
-    require(not (os.environ.get("USERNAME") or os.environ.get("USER","")).casefold().startswith("w-"), "Operator only")
+    require(not any(os.environ.get(k, "").lower().startswith("w-") for k in ("USERNAME", "USER")), "Operator only")
     if args.action == "verify":
         print(json.dumps(verify(args.root)))
     else:

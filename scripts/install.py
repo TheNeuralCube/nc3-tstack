@@ -41,7 +41,7 @@ def dependencies(registry, names):
 def select(profile, skills=None):
     global PAIR
     registry = tomllib.loads((ROOT / "skills.toml").read_text(encoding="utf-8"))["skills"]
-    if profile == "operator" and (os.environ.get("USERNAME") or os.environ.get("USER", "")).lower().startswith("w-"):
+    if profile == "operator" and any(os.environ.get(k, "").lower().startswith("w-") for k in ("USERNAME", "USER")):
         raise ValueError("Worker accounts cannot install operator-only skills")
     allowed = COUNCILS if profile == "councils" else tuple(
         name for name, cfg in registry.items() if cfg["status"] == "rebuilt"
