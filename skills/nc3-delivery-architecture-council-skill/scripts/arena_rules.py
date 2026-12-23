@@ -5,6 +5,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import sys
 
 
 def require(ok, why):
@@ -97,8 +98,10 @@ def axes(cfg):
 def verify_panel(folder, meta):
     panel = safe_path(folder, "panel")
     receipt = load(safe_path(panel, "receipt.json"))
-    require(receipt["schema"] == "review-council/1" and receipt["architecture"] is True and
-            receipt["tier"] == "full" and receipt["rounds"] == 3, "A full three-round review is required")
+    strict = meta.get("seven_roster_sha256")
+    require(receipt["schema"] == ("review-council/2" if strict else "review-council/1")
+            and receipt["architecture"] is True and receipt["tier"] == "full"
+            and receipt["rounds"] in ((3, 4) if strict else (3,)), "A full review is required")
     require(receipt["verdict"] == "APPROVE" and receipt["arbiter"] == meta["model"],
             "An independent final ruling with no unresolved material findings is required")
     files = {}
@@ -114,11 +117,13 @@ def verify_panel(folder, meta):
     require(plan["architecture"] is True and plan["tier"] == "full" and plan["arbiter"] == meta["model"],
             "Wrong panel for this arbiter")
     require({a["model"] for a in plan["authors"]} >= set(meta["author_models"]), "Missing design author")
-    strict = meta.get("seven_roster_sha256")
     require(plan.get("seven_roster_sha256") == strict, "Wrong review roster pin")
     tasks = set()
     if strict:
-        require(plan["required"] == len(plan["seats"]) == 7 and
+        seats = list(plan["seats"].values())
+        require(len({s["family"] for s in seats}) == 7 and {"astra", "fable"} <= {s["family"] for s in seats}
+                and not {s["model"] for s in seats}.intersection([meta["model"], *meta["author_models"]])
+                and plan["required"] == len(plan["seats"]) == 7 and
                 all(not s["jester"] and not s["wrote_round"] and not s["same_as_arbiter"]
                     and s["senior"] == (s["family"] in ("astra", "fable"))
                     and s["weight"] == (1.5 if s["senior"] else 1) and s["maker"] != "xAI" for s in plan["seats"].values()),
@@ -126,7 +131,18 @@ def verify_panel(folder, meta):
     adjudication = load(panel / "adjudication.json")
     require(adjudication["verdict"] == "APPROVE", "Panel has no approval")
     senior_responses = adjudication.get("ruling", {}).get("senior_responses", {})
-    for i in (1, 2, 3):
+    if strict:
+        # Load only the installed sibling driver. Never import from the reviewed arena.
+        scripts = Path(__file__).resolve().parents[2] / "nc3-delivery-review-council-skill" / "scripts"
+        require((scripts / "panel.py").is_file(), "Matching review skill required")
+        sys.path.insert(0, str(scripts))
+        try:
+            import panel as driver
+            require(Path(driver.__file__).resolve() == scripts / "panel.py", "Wrong review driver")
+            driver.verify_ratification(panel, plan, receipt, adjudication)
+        finally:
+            sys.path.pop(0)
+    for i in range(1, receipt["rounds"] + 1):
         prefix = f"round-{i}/"
         item = load(panel / prefix / "result.json")
         require(item["round"] == i and item["manifest_before"] == item["manifest_after"] and
@@ -135,9 +151,14 @@ def verify_panel(folder, meta):
                 "Panel inputs missing")
         start = load(panel / prefix / "start.json")
         expected = dict(meta["panel_inputs"])
-        if i == 3:
+        if strict and i >= 3:
+            expected.update(driver.hashes(driver.blueprint(panel / prefix / "reviewed")))
+        elif i == 3:
             draft = "final-blueprint/02-master-architecture-spec-v1-0.md"
-            expected[draft] = sha(safe_path(panel, prefix + "reviewed-draft.md"))
+            reviewed = safe_path(panel, prefix + "reviewed-draft.md")
+            expected[draft] = sha(reviewed)
+            require(safe_path(folder, PurePosixPath(draft).name).read_bytes() == reviewed.read_bytes(),
+                    "Blueprint differs from the reviewed draft. No approval for new bytes")
         require(start["inputs"] == expected and start["manifest_sha256"] == item["manifest_before"],
                 f"Round {i} omitted or changed required material")
         voters, makers = set(), set()

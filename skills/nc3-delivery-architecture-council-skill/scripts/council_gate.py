@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""council_gate.py - the gate for the Blind Multi-Agent Architecture Council (skill 0.3.0).
+"""council_gate.py - the gate for the Blind Multi-Agent Architecture Council (skill 0.4.0).
 
 Standard library only. Every command prints plain ASCII status lines.
 A line that starts with FAIL, TAMPER or ERROR means: stop and fix.
@@ -23,7 +23,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-SKILL_VERSION = "0.3.0"
+SKILL_VERSION = "0.4.0"
 CONFIG_NAME = "council-arena.json"
 VAULT_NAME = "council-vault.zip"
 VAULT_MANIFEST = "council-vault-manifest.json"
@@ -1905,7 +1905,8 @@ def cmd_init_final(args):
     for name in FINAL_FILES:
         say(f"WRITE: {folder / name}")
     say(f"REVIEW: nc3-delivery-review-council-skill full tier at {folder / 'panel'}")
-    say(f"NEXT: run two review rounds, draft, then the third review before {cmd_hint('render', arena=arena, final=True)}")
+    say("NEXT: run two review rounds, freeze the draft, then challenge it. "
+        "A changed seven-seat blueprint needs one authorized return before approval.")
     return 0
 
 
@@ -1920,6 +1921,13 @@ def cmd_where_final(args):
         if name == FINAL_SUMMARY and not (folder / name).is_file():
             continue
         say(file_line(folder, name, cfg))
+    if meta.get("seven_roster_sha256") and not closed:
+        try:
+            rules.verify_panel(folder, meta)
+        except (ValueError, OSError, KeyError, TypeError, ImportError, AttributeError, IndexError) as exc:
+            say(f"UNAPPROVED: {exc}")
+            say("NEXT: check the panel record and budget. Never reopen a finished vote or seal changed bytes.")
+            return 0
     if closed:
         say("NEXT: nothing. The final pass is closed and its files are sealed.")
         return 0
@@ -2002,7 +2010,11 @@ def verify_final(folder, arena, cfg):
             if final_inputs(arena, cfg) != meta["panel_inputs"]:
                 raise ValueError("The sealed designs or operator decisions changed after init-final")
             rules.verify_panel(folder, meta)
-        except (ValueError, OSError, KeyError, TypeError) as exc:
+            if meta.get("seven_roster_sha256"):
+                page = final_page(folder, arena, cfg, meta)
+                if (folder / FINAL_HTML).read_bytes() != load_renderer().build_page(**page).encode("utf-8"):
+                    raise ValueError("Rendered page differs from the reviewed blueprint")
+        except (ValueError, OSError, KeyError, TypeError, ImportError, AttributeError, IndexError, GateError) as exc:
             report.fail(f"PANEL_INCOMPLETE: {exc}")
     if seal.is_file():
         problems = listed_file_problems(folder, seal, "the final pass closed")
@@ -2066,6 +2078,17 @@ def cmd_render_final(args):
     missing = [name for name in FINAL_FILES if not (folder / name).is_file()]
     if missing:
         raise GateError(f"render --final needs all three Markdown files. Missing: {', '.join(missing)}")
+    page = final_page(folder, arena, cfg, meta)
+    write_page(load_renderer(), folder / FINAL_HTML, args.force, **page)
+    if (folder / FINAL_SUMMARY).is_file():
+        say(f"OVERVIEW: the first tab shows {FINAL_SUMMARY}, then the Decision Table and the resolved claims.")
+    else:
+        say(f"OVERVIEW: no {FINAL_SUMMARY}. The first tab shows the Decision Table and the resolved claims.")
+    say(f"NEXT: {cmd_hint('verify', arena=arena, final=True)}")
+    return 0
+
+
+def final_page(folder, arena, cfg, meta):
     renderer = load_renderer()
     fragment = read_fragment(folder / FINAL_SUMMARY)
     overview = (fragment or "") + renderer.convert("\n".join([
@@ -2086,8 +2109,7 @@ def cmd_render_final(args):
     if meta.get("same_maker"):
         facts.append("Same maker (" + meta["maker"] + ") as " + ", ".join(meta["same_maker"]))
     notes = {name: "Written by the arbiter" for name in FINAL_FILES}
-    write_page(
-        renderer, folder / FINAL_HTML, args.force,
+    return dict(
         title=f"Final Blueprint | {meta['provider']} | {meta['model']} | Workspace Council",
         heading="Workspace Council final blueprint",
         lede="The arbiter's synthesis of every round, the architecture it rules for, and the log of how each "
@@ -2095,12 +2117,6 @@ def cmd_render_final(args):
         provider=meta["provider"], model=meta["model"], facts=facts,
         docs=page_docs(folder, FINAL_FILES, FINAL_TABS, notes), overview=overview,
         files_heading="Files in the final blueprint", notice=notice)
-    if fragment is None:
-        say(f"OVERVIEW: no {FINAL_SUMMARY}; the first tab shows the Decision Table and the resolved claims.")
-    else:
-        say(f"OVERVIEW: the first tab shows {FINAL_SUMMARY}, then the Decision Table and the resolved claims.")
-    say(f"NEXT: {cmd_hint('verify', arena=arena, final=True)}")
-    return 0
 
 
 def cmd_close_final(args):
@@ -2166,7 +2182,7 @@ def round_or_final(round_func, final_func):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="council_gate.py",
-        description="Gate for the Blind Multi-Agent Architecture Council (skill 0.3.0).")
+        description="Gate for the Blind Multi-Agent Architecture Council (skill 0.4.0).")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name, func, help_text, round_dir=False, arena=False, final=None):

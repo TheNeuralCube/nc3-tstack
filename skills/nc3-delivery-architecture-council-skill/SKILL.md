@@ -5,9 +5,9 @@ description: 'Use for "architecture council" or an arena’s "final pass". Creat
 
 # nc3-delivery-architecture-council-skill
 
-Print the stamp line `nc3-tstack architecture-council 0.3.0` once when starting. Use only for an explicit request for independent designs or the final pass on sealed designs. An existing plan, change or choice between stated options belongs to `nc3-delivery-review-council-skill`.
+Print the stamp line `nc3-tstack architecture-council 0.4.0` once when starting. Use only for an explicit request for independent designs or the final pass on sealed designs. An existing plan, change or choice between stated options belongs to `nc3-delivery-review-council-skill`.
 
-For seven independent voters, require the companion review skill’s explicit seven-voter policy before setup. Pin the approved roster in the question as described in the arena guide. Exclude Grok entirely. Skip all default roster and Jester instructions.
+For seven independent voters, require the companion review skill’s explicit seven-voter policy before setup. Pin the approved roster in the question as described in the arena guide. Exclude Grok entirely. Freeze the full blueprint for the challenge. Any revision requires one authorized blind return to all seven before finish. An exhausted budget, missing review or changed final bytes leave it unapproved. Skip all default roster and Jester instructions.
 
 ## Start or resume
 
@@ -32,6 +32,7 @@ Use Python 3.11+ with absolute paths to the installed scripts. Check the command
 
 | Version | Change |
 |---|---|
+| 0.4.0 | Bind seven-seat architecture approval to the frozen blueprint and allow one authorized return. |
 | 0.3.0 | Resolve families for each new run. Both profiles give Astra and Fable a half-vote bonus each only on agreement. |
 | 0.2.0 | Adds an explicit seven-voter profile and round-bound replies. Start new runs with matching versions. |
 | 0.1.0 | Generalizes the Workspace Council v0.2 gate to project questions, model makers and a verified full Review Council handoff. |
