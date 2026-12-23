@@ -84,15 +84,31 @@ class Flow(unittest.TestCase):
                                      arbiter="claude-sonnet-5-5", authors=["claude-fable-5-2"],
                                      architecture=True, require_all=True)
 
-    def review_round(self, n, **kwargs):
+    def prepare_round(self, n, *, changes=False, dissent=(), **kwargs):
         target = self.tmp / f"snapshot-{n}"
         selected = list(snapshot.read(self.final / "final-meta.json")["panel_inputs"])
-        if n == 3:
+        if n >= 3 and self.plan.get("seven_roster_sha256"):
+            selected.extend("final-blueprint/" + name for name in fixtures.FINAL)
+        elif n == 3:
             selected.append("final-blueprint/" + fixtures.FINAL[1])
         manifest = snapshot.take(self.arena, target, files=selected)
         q = fixtures.write(self.tmp / f"questions-{n}.md", f"Fixture round {n}")
         folder = panel.prepare(self.run_dir, target, q)
         vote(folder, self.plan, manifest["manifest_sha256"], **kwargs)
+        if n >= 3 and self.plan.get("seven_roster_sha256"):
+            for label in self.plan["seats"]:
+                path = folder / f"seat-{label}.json"
+                attempts = snapshot.read(path)
+                reply = attempts[-1]
+                if reply["status"] == "ok":
+                    reply["vote"] = "CHANGES" if changes or label in dissent else "APPROVE"
+                    path.write_text(json.dumps(attempts))
+                    (folder / f"seat-{label}.md").write_text(
+                        f"Pump replay by {label}\nVOTE {reply['vote']} {reply['round_id']} {reply['manifest_sha256']}\n")
+        return folder
+
+    def review_round(self, n, **kwargs):
+        self.prepare_round(n, **kwargs)
         return panel.seal_round(self.run_dir)
 
     def seven(self):
@@ -152,7 +168,7 @@ class Flow(unittest.TestCase):
             with self.subTest(command=command):
                 self.check(command, "--arena", self.arena, *identity, error="fresh arena")
 
-    def test_two_blind_designs_and_three_seven_voter_rounds(self):
+    def start_seven(self, allow_return=False):
         self.seven()
         axes = [1, 2]
         self.configure(axes)
@@ -172,7 +188,173 @@ class Flow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "arena policy"):
             panel.initialize(self.run_dir, capabilities(), tier="full", architecture=True,
                              authors=self.kw["authors"], arbiter=self.arbiter[3])
-        self.plan = panel.initialize(self.run_dir, self.caps, **self.kw)
+        self.plan = panel.initialize(self.run_dir, self.caps, allow_return=allow_return, **self.kw)
+        return axes
+
+    def challenge(self, changes=False, allow_return=False):
+        axes = self.start_seven(allow_return)
+        self.review_round(1)
+        self.review_round(2)
+        self.draft(axes)
+        self.review_round(3, finding="A" if changes else None, changes=changes)
+        return dict(arbiter=self.arbiter[3], verdict="APPROVE", evidence="Replayed the pump failure",
+                    adjudicated={"A-1": "Added a spare pump"} if changes else {},
+                    senior_responses={"astra": "Replay passed", "fable": "Retry verified"})
+
+    def test_seven_dispositions_cannot_overrule_seven_changes(self):
+        ruling = self.challenge(True)
+        self.assertIn("CHANGES", panel.finish(self.run_dir, ruling))
+        self.check("render", "--final", "--arena", self.arena)
+        self.check("close", "--final", "--arena", self.arena, error="PANEL_INCOMPLETE")
+        self.assertFalse((self.final / "final-seal.json").exists())
+
+    def test_seven_cannot_seal_an_unvoted_revision(self):
+        ruling = self.challenge()
+        self.assertIn("APPROVE", panel.finish(self.run_dir, ruling))
+        spec = self.final / fixtures.FINAL[1]
+        spec.write_bytes(spec.read_bytes() + b"\nUse a different pump.\n")
+        self.check("render", "--final", "--arena", self.arena)
+        self.check("close", "--final", "--arena", self.arena, error="PANEL_INCOMPLETE")
+        self.assertFalse((self.final / "final-seal.json").exists())
+
+    def revise(self):
+        path = self.final / fixtures.FINAL[1]
+        path.write_bytes(path.read_bytes() + b"\nAdd a spare pump.\n")
+        return path
+
+    def test_seven_one_return_with_dissent_and_replay(self):
+        ruling = self.challenge(True, allow_return=True)
+        spec = self.revise()
+        folder = self.prepare_round(4, resolve="A", dissent=["B"])
+        raw = folder / "seat-C.json"
+        original = snapshot.read(raw)[0]
+        for key, value, message in [
+            ("round_id", snapshot.read(self.run_dir / "round-3/start.json")["round_id"], "Stale"),
+            ("manifest_sha256", "stale", "different material"),
+            ("task_id", "round-3-C", "duplicate"),
+            ("vote", "CHANGES", "returned ballot"),
+            ("vote", "", "Missing vote"),
+            ("verdict", "CHANGES", "inconsistent"),
+            ("model", "other", "Retry"),
+            ("resolved", ["A-1"], "reporting seat"),
+            ("findings", [dict(id="2", severity="blocker", claim="broken")], "contradicts"),
+        ]:
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, message):
+                raw.write_text(json.dumps([{**original, key: value}]))
+                panel.seal_round(self.run_dir)
+        raw.write_text(json.dumps([original]))
+        answer = folder / "seat-C.md"
+        body = answer.read_bytes()
+        answer.unlink()
+        with self.assertRaises(FileNotFoundError):
+            panel.seal_round(self.run_dir)
+        answer.write_bytes(body)
+        result = panel.seal_round(self.run_dir)
+        self.assertEqual(result["counted_voters"], 7)
+        self.assertEqual(result["ledger"]["A-1"]["status"], "resolved")
+        with self.assertRaisesRegex(ValueError, "budget"):
+            panel.prepare(self.run_dir, self.tmp, self.config)
+        good = spec.read_bytes()
+        spec.write_bytes(good + b"Another revision")
+        with self.assertRaisesRegex(ValueError, "Unapproved"):
+            panel.finish(self.run_dir, ruling)
+        spec.write_bytes(good)
+        self.assertIn("APPROVE", panel.finish(self.run_dir, ruling))
+        report = (self.run_dir / "report.md").read_text(encoding="utf-8")
+        for text in ("Round 3 A CHANGES", "Round 4 B CHANGES", "Approved manifest", "Added a spare pump",
+                     "Resolved by reviewers", "Changed files — " + spec.name):
+            self.assertIn(text, report)
+        self.check("render", "--final", "--arena", self.arena)
+        for name in (*fixtures.FINAL, fixtures.FINAL_HTML):
+            path = self.final / name
+            body = path.read_bytes()
+            path.write_bytes(body + b" ")
+            self.check("close", "--final", "--arena", self.arena, error="PANEL_INCOMPLETE")
+            path.write_bytes(body)
+        summary = self.final / "04-summary.html"
+        summary.write_bytes(b"Added later")
+        self.check("verify", "--final", "--arena", self.arena, error="PANEL_INCOMPLETE")
+        summary.unlink()
+        receipt = self.run_dir / "receipt.json"
+        data = receipt.read_bytes()
+        receipt.write_text(json.dumps(dict(snapshot.read(receipt), approved_manifest="wrong")))
+        self.check("verify", "--final", "--arena", self.arena, error="PANEL_INCOMPLETE")
+        receipt.write_bytes(data)
+        self.assertIn("FINAL_SEAL_WRITTEN", self.check("close", "--final", "--arena", self.arena))
+        self.check("verify", "--final", "--arena", self.arena)
+
+    def short_challenge(self, allow_return=True, blocker=False):
+        # Exercise the driver without repeating the independent gate setup.
+        self.seven()
+        self.final.mkdir()
+        meta = dict(seven_roster_sha256=panel.content(self.roster), model=self.arbiter[3],
+                    author_models=self.kw["authors"], panel_inputs={"brief.md": panel.content(self.arena / "brief.md")})
+        snapshot.save(self.final / "final-meta.json", meta)
+        self.plan = panel.initialize(self.run_dir, self.caps, allow_return=allow_return, **self.kw)
+        self.review_round(1)
+        self.review_round(2)
+        self.draft([1])
+        self.review_round(3, changes=True, finding="A" if blocker else None)
+        return dict(arbiter=self.arbiter[3], verdict="APPROVE", evidence="Pump replay",
+                    senior_responses={"astra": "Checked", "fable": "Checked"})
+
+    def test_no_implied_extension(self):
+        ruling = self.short_challenge(allow_return=False)
+        self.revise()
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.review_round(4)
+        with self.assertRaisesRegex(ValueError, "Unapproved"):
+            panel.finish(self.run_dir, ruling)
+        self.assertFalse((self.run_dir / "receipt.json").exists())
+
+    def test_no_reroll_or_missing_seat(self):
+        ruling = self.short_challenge()
+        with self.assertRaisesRegex(ValueError, "reroll"):
+            self.review_round(4)
+        self.revise()
+        self.tmp.joinpath("snapshot-4").rename(self.tmp / "first-snapshot")
+        self.assertIn("NO_QUORUM", self.review_round(4, miss=["G"])["stuck"])
+        self.assertIn("STUCK", panel.finish(self.run_dir, ruling))
+
+    def test_open_blocker_survives_disposition_and_votes(self):
+        ruling = self.short_challenge(blocker=True)
+        self.revise()
+        self.review_round(4)
+        ruling["adjudicated"] = {"A-1": "Arbiter liked the spare pump"}
+        path = fixtures.write(self.tmp / "ruling.json", json.dumps(ruling))
+        result = subprocess.run([sys.executable, "-B", REVIEW / "scripts/panel.py", "finish",
+                                 "--run", self.run_dir, "--ruling", path], capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"UNAPPROVED", result.stdout)
+        self.assertIn(b"blockers=1", result.stdout)
+        self.assertIsNone(snapshot.read(self.run_dir / "receipt.json")["approved_manifest"])
+
+    def test_clear_changes_majority_even_without_blockers(self):
+        ruling = self.short_challenge()
+        self.revise()
+        self.review_round(4, changes=True)
+        self.assertIn("CHANGES", panel.finish(self.run_dir, ruling))
+        with self.assertRaisesRegex(ValueError, "closed"):
+            panel.finish(self.run_dir, ruling)
+
+    def test_return_close_decision_binds_the_return(self):
+        ruling = self.short_challenge()
+        self.revise()
+        seats = self.plan["seats"]
+        dissent = [k for k, s in seats.items() if s["senior"]] + [k for k, s in seats.items() if not s["senior"]][:1]
+        result = self.review_round(4, dissent=dissent)
+        self.assertEqual(result["tally"]["CHANGES"]["weight"], 4)
+        self.assertIn("DECISION_REQUIRED", panel.finish(self.run_dir, ruling))
+        request = snapshot.read(self.run_dir / "decision-request.json")
+        self.assertEqual(request["round_sha256"], result["result_sha256"])
+        self.assertTrue(all(result["manifest_after"] in answer for answer in request["recommendations"].values()))
+        decision = dict(request_id=request["request_id"], choice="APPROVE", reason="Observed recovery")
+        self.assertIn("APPROVE", panel.finish(self.run_dir, ruling, decision))
+        panel.verify_ratification(self.run_dir, self.plan, snapshot.read(self.run_dir / "receipt.json"),
+                                  snapshot.read(self.run_dir / "adjudication.json"))
+
+    def test_two_blind_designs_and_three_seven_voter_rounds(self):
+        axes = self.start_seven()
         for n in range(1, 4):
             if n == 3:
                 self.draft(axes)
@@ -182,7 +364,10 @@ class Flow(unittest.TestCase):
             result = self.review_round(n)
             self.assertEqual(result["counted_voters"], 7)
             self.assertEqual(result["advisory_weight"], 8)
-            self.assertEqual(result["tally"]["option-a"], {"seats": 2, "weight": 3})
+            if n == 3:
+                self.assertEqual(result["tally"]["APPROVE"], {"seats": 7, "weight": 8})
+            else:
+                self.assertEqual(result["tally"]["option-a"], {"seats": 2, "weight": 3})
             self.assertFalse(result["stuck"])
         ruling = dict(arbiter=self.arbiter[3], verdict="APPROVE", evidence="Replay OK")
         with self.assertRaisesRegex(ValueError, "senior recommendation"):

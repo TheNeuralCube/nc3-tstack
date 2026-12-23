@@ -6,7 +6,7 @@ import sys
 import uuid
 
 import seat_check
-from snapshot import digest, fingerprint, read, save, verify, walk
+from snapshot import checked_manifest, digest, fingerprint, inside, read, save, verify, walk
 
 
 def require(rule, message):
@@ -45,8 +45,36 @@ def check_profile(plan, meta):
             "Review roster differs from the arena policy")
 
 
-def history(run, plan):
-    require(not (run / "receipt.json").exists(), "The run is closed")
+BLUEPRINT = ("01-master-forensic-synthesis.md", "02-master-architecture-spec-v1-0.md",
+             "03-council-adjudication-log.md")
+SUMMARY = "04-summary.html"
+
+
+def strict_final(plan):
+    return plan["architecture"] and bool(plan.get("seven_roster_sha256"))
+
+
+def blueprint(folder):
+    names = list(BLUEPRINT)
+    if (folder / SUMMARY).exists():
+        names.append(SUMMARY)
+    data = {name: inside(folder, name).read_bytes() for name in names}
+    require(all(body.strip() for body in data.values()), "Empty blueprint document")
+    return data
+
+
+def hashes(data):
+    return {"final-blueprint/" + name: digest(body) for name, body in data.items()}
+
+
+def history(run, plan, *, closed=False):
+    require(closed or not (run / "receipt.json").exists(), "The run is closed")
+    if strict_final(plan):
+        require(plan["budget"] in (3, 4), "Invalid ratification budget")
+        require(plan["tier"] == "full" and plan["required"] == len(plan["seats"]) == 7,
+                "All seven original seats are required")
+        require(all(path.name in {f"round-{i}" for i in range(1, plan["budget"] + 1)}
+                    for path in run.glob("round-*")), "Unexpected round outside the authorized budget")
     results = []
     for index in range(1, plan["budget"] + 1):
         folder = run / f"round-{index}"
@@ -71,7 +99,7 @@ def prepare(run, snapshot, questions):
     prior = history(run, plan)
     n = len(prior) + 1
     require(n <= plan["budget"], "Round budget reached")
-    if n > 3:
+    if n > 3 and not strict_final(plan):
         require(any(v["severity"] in ("blocker", "should") and v["status"] == "open"
                     for v in prior[-1]["ledger"].values()), "No open material finding for extra rounds")
     require(not prior or not prior[-1]["stuck"], "Review stopped. Resolve the gap with the operator")
@@ -80,6 +108,7 @@ def prepare(run, snapshot, questions):
     manifest = verify(snapshot)
     inputs = {name: file["sha256"] for name, file in manifest["files"].items()}
     draft = None
+    frozen = None
     if plan.get("seven_roster_sha256") and not plan["architecture"]:
         if n == 2:
             require(manifest["manifest_sha256"] == prior[0]["manifest_before"],
@@ -104,7 +133,14 @@ def prepare(run, snapshot, questions):
                 set(meta["author_models"]) <= {a["model"] for a in plan["authors"]},
                 "Wrong arbiter, location or incomplete design author list")
         expected = dict(meta["panel_inputs"])
-        if n == 3:
+        if n >= 3 and strict_final(plan):
+            frozen = blueprint(run.parent)
+            expected.update(hashes(frozen))
+            if n == 4:
+                require(not (run / "decision-request.json").exists(), "Resolve the pending decision first")
+                require(frozen != blueprint(run / "round-3" / "reviewed"),
+                        "A return requires a changed blueprint. Do not reroll a vote")
+        elif n == 3:
             name = "final-blueprint/02-master-architecture-spec-v1-0.md"
             require(name in inputs, "Round 3 requires the arbiter's draft")
             draft = (snapshot / "tree" / name).read_bytes()
@@ -114,6 +150,10 @@ def prepare(run, snapshot, questions):
     folder = run / f"round-{n}"
     folder.mkdir()
     (folder / "questions.md").write_bytes(questions.read_bytes())
+    if frozen:
+        (folder / "reviewed").mkdir()
+        for name, data in frozen.items():
+            (folder / "reviewed" / name).write_bytes(data)
     if draft is not None:
         (folder / "reviewed-draft.md").write_bytes(draft)
     save(folder / "manifest.json", manifest)
@@ -142,17 +182,38 @@ def seal_round(run):
     prior = history(run, plan)
     n = len(prior) + 1
     require(n <= plan["budget"], "Budget exhausted")
+    result = collect(run, plan, prior)
+    save(run / f"round-{n}" / "result.json", result)
+    return result
+
+
+def collect(run, plan, prior, *, replay=False):
+    n = len(prior) + 1
     folder = run / f"round-{n}"
     start = read(folder / "start.json")
     require(start["round"] == n and start["plan"] == fingerprint(plan) and
             start["previous"] == fingerprint(prior), "Run changed since preparation")
     require(content(folder / "questions.md") == start["questions"], "Question file changed")
     h = start["manifest_sha256"]
-    manifest = verify(start["snapshot"], expected=h)
+    manifest = checked_manifest(folder / "manifest.json") if replay else verify(start["snapshot"], expected=h)
+    require(manifest["manifest_sha256"] == h, "Manifest digest mismatch")
     require(read(folder / "manifest.json") == manifest and
             start["inputs"] == {k: v["sha256"] for k, v in manifest["files"].items()},
             "Round manifest changed")
-    if n == 3 and (plan["architecture"] or plan.get("seven_roster_sha256")):
+    ratifying = strict_final(plan) and n >= 3
+    if strict_final(plan):
+        expected = dict(read(run.parent / "final-meta.json")["panel_inputs"])
+        require(start["round_id"] and all(start["round_id"] != read(
+                run / f"round-{i}" / "start.json")["round_id"] for i in range(1, n)), "Repeated round ID")
+        if ratifying:
+            frozen = blueprint(folder / "reviewed")
+            expected.update(hashes(frozen))
+            if n == 4:
+                require(frozen != blueprint(run / "round-3" / "reviewed"), "Unchanged return")
+            if not replay:
+                require(blueprint(run.parent) == frozen, "Blueprint changed during vote")
+        require(start["inputs"] == expected, "Unexpected architecture inputs")
+    elif n == 3 and (plan["architecture"] or plan.get("seven_roster_sha256")):
         name = "final-blueprint/02-master-architecture-spec-v1-0.md" if plan["architecture"] else "review-draft.md"
         require(content(folder / "reviewed-draft.md") == start["inputs"][name], "Draft changed")
     strict = bool(plan.get("seven_roster_sha256"))
@@ -183,6 +244,14 @@ def seal_round(run):
                     and choice.strip().casefold() != "abstain", f"Missing vote for {letter}")
         answer = stem.with_suffix(".md").read_text(encoding="utf-8-sig").strip()
         require(answer, f"Empty answer for seat {letter}")
+        if ratifying:
+            require(choice in ("APPROVE", "CHANGES") and ballot.get("verdict", choice) == choice,
+                    f"Missing or inconsistent blueprint vote for {letter}")
+            lines = [line for line in answer.splitlines() if line.startswith("VOTE ")]
+            require(lines == [f"VOTE {choice} {start['round_id']} {h}"] and lines[0] == answer.splitlines()[-1],
+                    f"Recorded vote differs from the returned ballot for {letter}")
+            require(choice != "APPROVE" or not any(f["severity"] in ("should", "blocker")
+                    for f in ballot.get("findings", [])), f"Approval contradicts findings for {letter}")
         if seat["jester"]:
             ballots[letter]["display_vote"] = ballot.get("vote") or ballot.get("verdict") or "no vote stated"
             continue
@@ -223,8 +292,9 @@ def seal_round(run):
                   advisory_weight=sum(entry["weight"] for entry in tally.values()), tally=tally,
                   joint_senior_choice=agreement,
                   ballots=ballots, stuck=stuck, files=inventory(folder))
+    if replay:
+        result["files"].pop("result.json")
     result["result_sha256"] = fingerprint(result)
-    save(folder / "result.json", result)
     return result
 
 
@@ -270,7 +340,7 @@ def refer(run, last, ruling, ledger, decision):
     replies = {}
     for label, ballot in last["ballots"].items():
         if ballot["counted"]:
-            replies[label] = (run / "round-3" / f"seat-{label}.md").read_text(encoding="utf-8-sig")
+            replies[label] = (run / f"round-{last['round']}" / f"seat-{label}.md").read_text(encoding="utf-8-sig")
     payload = dict(round_sha256=last["result_sha256"], options=last["tally"],
                    evidence=ruling["evidence"], findings=ledger, recommendations=replies,
                    proposed_ruling=ruling)
@@ -287,23 +357,76 @@ def refer(run, last, ruling, ledger, decision):
     return {"request_id": request["request_id"], "choice": decision["choice"], "reason": decision["reason"]}
 
 
+def comparison(run, number):
+    draft = blueprint(run / "round-3" / "reviewed")
+    final = blueprint(run / f"round-{number}" / "reviewed")
+    live = blueprint(run.parent)
+    require(live == final and hashes(live) == hashes(final),
+            "Unapproved blueprint change. Use the authorized return if available, otherwise stop")
+    return dict(reviewed=hashes(draft), proposed=hashes(final),
+                changed=sorted(name for name in draft.keys() | final.keys() if draft.get(name) != final.get(name)))
+
+
+def ratified(last, decision):
+    if last["stuck"] or last["counted_voters"] != 7:
+        return False
+    if any(f["severity"] in ("blocker", "should") and f["status"] != "resolved"
+           for f in last["ledger"].values()):
+        return False
+    if close_margin(last["tally"]):
+        return bool(decision and decision["choice"] == "APPROVE")
+    return max(last["tally"], key=lambda k: last["tally"][k]["weight"]) == "APPROVE"
+
+
+def verify_ratification(run, plan, receipt, adjudication):
+    """Replay recorded votes without reopening scratch snapshots or contacting providers."""
+    rounds = history(run, plan, closed=True)
+    n = len(rounds)
+    require(n in (3, 4) and n == receipt["rounds"] and n <= plan["budget"]
+            and not (run / f"round-{n+1}").exists(), "Incomplete or excessive ratification rounds")
+    for index, result in enumerate(rounds):
+        require(not result["stuck"] and result == collect(run, plan, rounds[:index], replay=True),
+                f"Round {index+1} evidence disagrees with the record")
+    last = rounds[-1]
+    ruling = adjudication["ruling"]
+    require(ruling["verdict"] == "APPROVE" and ruling["arbiter"] == plan["arbiter"]
+            and ruling["evidence"].strip() and not ruling.get("disputes_after_two_replies")
+            and adjudication["ledger"] == last["ledger"], "Inconsistent final ruling")
+    decision = adjudication.get("operator_decision")
+    if close_margin(last["tally"]):
+        require(decision and (run / "decision-request.json").is_file()
+                and refer(run, last, ruling, last["ledger"], decision) == decision,
+                "Missing matching operator decision")
+    else:
+        require(decision is None and not (run / "decision-request.json").exists(), "Unexpected decision")
+    require(ratified(last, decision), "Final vote or material findings block approval")
+    require(adjudication["comparison"] == comparison(run, n)
+            and receipt["approved_manifest"] == last["manifest_after"], "Approval covers different content")
+
+
 def finish(run, ruling, decision=None):
     plan = read(run / "plan.json")
     rounds = history(run, plan)
     require(rounds, "No round completed")
     last = rounds[-1]
     full = plan["tier"] == "full"
+    strict = strict_final(plan)
+    number = len(rounds)
+    compared = comparison(run, number) if strict and number >= 3 else None
     require(not (run / f"round-{len(rounds)+1}").exists(), "A round is still open")
     require(ruling["verdict"] in ("APPROVE", "CHANGES", "STUCK") and ruling["evidence"].strip(),
             "Name the ruling and tests the arbiter actually ran")
     require(ruling["arbiter"] == plan["arbiter"], "Arbiter changed")
     ledger = {k: dict(v) for k, v in last["ledger"].items()}
+    if strict:
+        require(not any(item["stuck"] for item in rounds[:-1]), "Review stopped before this round")
     if full:
-        require(len(rounds) == 3 or last["stuck"] or ruling["verdict"] == "STUCK",
+        require(number == 3 or (strict and number == 4) or last["stuck"] or ruling["verdict"] == "STUCK",
                 "The full council requires all three rounds")
         for key, reason in ruling.get("adjudicated", {}).items():
             require(key in ledger and reason.strip(), "Each ruling needs a finding ID and evidence")
-            ledger[key].update(status="adjudicated", closed_by=plan["arbiter"], evidence=reason)
+            if not strict:
+                ledger[key].update(status="adjudicated", closed_by=plan["arbiter"], evidence=reason)
     seniors = {}
     if full and not last["stuck"] and ruling["verdict"] != "STUCK":
         for label, seat in plan["seats"].items():
@@ -324,12 +447,11 @@ def finish(run, ruling, decision=None):
         verdict = "STUCK" if len(rounds) == plan["budget"] else "CHANGES"
     elif (blockers or shoulds) and verdict == "APPROVE":
         verdict = "CHANGES"
-    number = len(rounds)
     start = read(run / f"round-{number}" / "start.json")
     manifest = verify(start["snapshot"], expected=last["manifest_after"])
     h = manifest["manifest_sha256"]
     request = run / "decision-request.json"
-    if full and number == 3 and close_margin(last["tally"]) and verdict != "STUCK":
+    if full and number >= 3 and close_margin(last["tally"]) and verdict != "STUCK":
         decision = refer(run, last, ruling, ledger, decision)
         if decision is None:
             return f"DECISION_REQUIRED: ask the operator to choose an option from {request}"
@@ -337,6 +459,8 @@ def finish(run, ruling, decision=None):
             verdict = "STUCK" if decision["choice"].upper() == "STUCK" else "CHANGES"
     else:
         require(decision is None, "No close decision requested")
+    if strict and verdict == "APPROVE" and not ratified(last, decision):
+        verdict = "CHANGES"
     header = (f"review-council: {verdict} tier={plan['tier']} run={run.name} "
               f"head={last['head'] or '-'} blockers={blockers} shoulds={shoulds}")
     report = [header, "", f"Arbiter: {plan['arbiter']}", f"Base: {last['base'] or '-'}",
@@ -368,7 +492,7 @@ def finish(run, ruling, decision=None):
             report += ["Advisory tie. Preserve dissent and evidence.", ""]
         if full and close_margin(r["tally"]):
             report.append("Close result. " + ("Operator decision required before approval."
-                                             if r["round"] == 3 else "Cross-examine the split."))
+                                             if r["round"] == number else "Cross-examine the split."))
         for choice, counts in r["tally"].items():
             report.append(f"    {choice} — {counts['seats']} members, advisory weight {counts['weight']}")
         report.append("")
@@ -380,6 +504,27 @@ def finish(run, ruling, decision=None):
                 continue
             report.append(f"- {letter} {b.get('model') or 'no return'} / {b.get('effort') or 'unverified'}"
                           f" — {item['identity']} — {b.get('vote') or b.get('verdict') or 'advisory'} — weight {item['weight']}")
+    if strict:
+        report += ["", "## Blueprint votes and dissent", ""]
+        for item in rounds[2:]:
+            for label, ballot in item["ballots"].items():
+                if ballot["counted"]:
+                    path = run / f"round-{item['round']}" / f"seat-{label}.md"
+                    report.append(f"- Round {item['round']} {label} {ballot['attempts'][-1]['vote']} "
+                                  f"({path.relative_to(run).as_posix()})")
+        if compared:
+            report += ["", "## Reviewed and proposed bytes (SHA-256)", ""]
+            for name in sorted(compared["reviewed"].keys() | compared["proposed"].keys()):
+                report.append(f"- {name} {compared['reviewed'].get(name, 'absent')} "
+                              f"to {compared['proposed'].get(name, 'absent')}")
+            report += ["", "Changed files — " + (", ".join(compared["changed"]) or "none")]
+        report += ["", "## Arbiter dispositions", ""]
+        report.extend([f"- {k} — {v}" for k, v in ruling.get("adjudicated", {}).items()] or ["None"])
+        for status, title in (("resolved", "Resolved by reviewers"), ("open", "Outstanding")):
+            report += ["", "## " + title, ""]
+            report.extend([f"- {k} — {v['claim']}" for k, v in ledger.items() if v["status"] == status] or ["None"])
+        report += ["", "## Approval", "", f"Approved manifest {h}" if verdict == "APPROVE"
+                   else f"UNAPPROVED — {verdict}. This run is closed."]
     report += ["", "## Findings", ""]
     report += [f"- {key} [{f['severity']}] {f['claim']} — {f['status']}" for key, f in ledger.items()]
     report += [f"- {key} ruling by {f['closed_by']} — {f['evidence']}"
@@ -401,7 +546,7 @@ def finish(run, ruling, decision=None):
                 report.append("    Vote (uncounted) " + " ".join(str(item["display_vote"]).split()))
                 report.extend("    " + line for line in path.read_text(encoding="utf-8-sig").splitlines())
     report += ["", "See plan.json for eligibility and the round records for evidence and gaps."]
-    save(run / "adjudication.json", dict(ruling=ruling, ledger=ledger, verdict=verdict, operator_decision=decision))
+    save(run / "adjudication.json", dict(ruling=ruling, ledger=ledger, verdict=verdict, operator_decision=decision, comparison=compared))
     with (run / "report.md").open("x", encoding="utf-8", newline="\n") as file:
         file.write("\n".join(report) + "\n")
     if verdict == "APPROVE" and not full:
@@ -410,6 +555,8 @@ def finish(run, ruling, decision=None):
         save(run / "review" / "verdict.json", dict(verdict=verdict, manifest_sha256=h))
     receipt = dict(schema="review-council/1", tier=plan["tier"], architecture=plan["architecture"],
                    arbiter=plan["arbiter"], verdict=verdict, rounds=number, files=inventory(run))
+    if strict:
+        receipt.update(schema="review-council/2", approved_manifest=h if verdict == "APPROVE" else None)
     save(run / "receipt.json", receipt)
     return header
 
@@ -426,6 +573,7 @@ def cli():
     p.add_argument("--sol", action="store_true")
     p.add_argument("--jester", action="store_true")
     p.add_argument("--architecture", action="store_true")
+    p.add_argument("--allow-return", action="store_true", help="Authorize one changed seven-seat blueprint return")
     p.add_argument("--seven-roster", type=Path, help="Seven-family TOML for full review only")
     p.add_argument("--require-all", action="store_true", help="Require every voting model in the roster")
     p.add_argument("--require-voters", type=int, default=0)
@@ -435,8 +583,8 @@ def cli():
     p.add_argument("--ruling", type=Path)
     p.add_argument("--decision", type=Path, help="Operator response to a close final vote")
     args = p.parse_args()
-    if args.seven_roster and args.action not in ("plan", "init"):
-        p.error("--seven-roster is for plan and init only")
+    if (args.seven_roster or args.allow_return) and args.action not in ("plan", "init"):
+        p.error("--seven-roster and --allow-return are for plan and init only")
     if args.action == "roster":
         if not args.capabilities:
             p.error("Provide a fresh --capabilities file")
@@ -451,7 +599,7 @@ def cli():
         kw = dict(tier=args.tier, authors=args.author, arbiter=args.arbiter,
                   architecture=args.architecture, excluded=args.exclude, sol=args.sol, jester=args.jester,
                   required=args.require_voters, risk=args.risk, require_all=args.require_all,
-                  seven_roster_path=args.seven_roster)
+                  seven_roster_path=args.seven_roster, allow_return=args.allow_return)
         caps = read(args.capabilities)
         if args.action == "init":
             result = initialize(run, caps, **kw)
@@ -465,6 +613,9 @@ def cli():
     elif args.action == "seal":
         r = seal_round(run)
         print(r["stuck"] or f"ROUND_VERIFIED {r['round']} {r['manifest_after']}")
+        if strict_final(read(run / "plan.json")):
+            print("UNAPPROVED: review stopped" if r["stuck"] else
+                  "Collection only. No approval until finish and final verification.")
         return int(bool(r["stuck"]))
     else:
         if not args.ruling:
@@ -473,11 +624,14 @@ def cli():
         print(output)
         if output.startswith("DECISION_REQUIRED"):
             return 2
+        if strict_final(read(run / "plan.json")) and not output.startswith("review-council: APPROVE "):
+            print("UNAPPROVED: no seal. The run is closed.")
+            return 1
     return 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(cli())
-    except (ValueError, KeyError, OSError, TypeError) as error:
-        sys.exit(f"ERROR: {error}")
+    except (ValueError, KeyError, OSError, TypeError, IndexError, AttributeError) as error:
+        sys.exit(f"ERROR: INCOMPLETE, no approval issued. {error}")

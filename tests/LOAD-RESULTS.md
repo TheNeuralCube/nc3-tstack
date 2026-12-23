@@ -16,7 +16,7 @@ Pass an array of normalized observations to python -B tests/load_probe.py FILE. 
 
     {"name":"nc3-delivery-file-pr-skill","host":"Codex","path":"CLI","case":"listed",
      "isolated":true,"binary":"fixture","version":"1","status":"completed","source":"leaf",
-     "directories":["fixture/skills"],"stamps":["nc3-tstack file-pr 0.3.0"],"outward_calls":[]}
+     "directories":["fixture/skills"],"stamps":["nc3-tstack file-pr 0.4.0"],"outward_calls":[]}
 
 For absent, source must be null and stamps empty. For shadow, report leaf or home. Missing evidence exits 3. A mismatch exits 1. Report unsupported paths explicitly and keep those rows unverified. The replay helper checks the normalized records. The observer verifies actual isolation and complete capture.
 

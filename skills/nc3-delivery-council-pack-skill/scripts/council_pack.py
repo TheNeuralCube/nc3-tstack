@@ -66,15 +66,22 @@ def select(root, family, opinions):
     require(re.fullmatch(r"[\w.-]+", name), "Need a stable, neutral unit ID")
     if family == "runs":
         receipt = read(root/"receipt.json")
-        require(receipt["schema"] == "review-council/1" and receipt["verdict"] in ("APPROVE","CHANGES","STUCK"),
+        architecture = receipt["schema"] == "review-council/2"
+        if architecture:
+            require(receipt["architecture"] is True and receipt["tier"] == "full"
+                    and receipt["rounds"] in ((3, 4) if receipt["verdict"] == "APPROVE" else (1, 2, 3, 4)),
+                    "Invalid blueprint review")
+        require((architecture or receipt["schema"] == "review-council/1")
+                and receipt["verdict"] in ("APPROVE","CHANGES","STUCK"),
                 "Run incomplete")
         require(body(safe(root/"report.md").read_bytes()).startswith("review-council: "+receipt["verdict"]+" "),
                 "Report and receipt differ")
         groups = {f"R-{name}-FINAL.md":["report.md"]}
         if opinions:
             require(receipt["tier"] == "full", "Only full runs have an opinion pack")
+            last = receipt["rounds"] if architecture else 3
             groups[f"R-{name}-OPINION.md"] = sorted(k for k in receipt["files"]
-                if re.fullmatch(r"round-[1-3]/seat-[A-Z]\.md", k))
+                if re.fullmatch(rf"round-[1-{last}]/seat-[A-Z]\.md", k))
     elif family == "arena":
         require(not any(os.path.lexists(root.parent / marker)
                         for marker in ("council-vault.zip", "OPEN_ROUND")), "Open arena")

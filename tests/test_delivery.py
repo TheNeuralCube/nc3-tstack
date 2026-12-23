@@ -419,6 +419,25 @@ class Suite(unittest.TestCase):
         self.assertIsNone(delivery_job("Council pack status"))
         self.assertIsNone(delivery_job("Do not draft a PR comment"))
 
+    def test_ratification_pack_keeps_return_opinions_opt_in(self):
+        root = self.root / "panel"
+        root.mkdir()
+        files = {"report.md": b"review-council: APPROVE tier=full\nPump recovered"}
+        for n in range(1, 5):
+            (root / f"round-{n}").mkdir()
+            files[f"round-{n}/seat-A.md"] = f"Pump opinion {n}".encode()
+        for name, data in files.items():
+            (root / name).write_bytes(data)
+        receipt = dict(schema="review-council/2", architecture=True, tier="full", rounds=4,
+                       verdict="APPROVE", files={k: scan.digest(v) for k, v in files.items()})
+        (root / "receipt.json").write_text(json.dumps(receipt))
+        self.assertEqual(set(pack.plan(root, "runs", [])), {"R-panel-FINAL.md"})
+        opinions = pack.plan(root, "runs", [], opinions=True)["R-panel-OPINION.md"]
+        self.assertIn(b"Pump opinion 4", opinions)
+        (root / "round-4/seat-A.md").write_bytes(b"edited")
+        with self.assertRaisesRegex(ValueError, "drift"):
+            pack.plan(root, "runs", [], opinions=True)
+
     def test_pack_refresh_and_drift(self):
         root=self.root/"run"
         root.mkdir()

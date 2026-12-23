@@ -161,7 +161,10 @@ def quorum(tier, seats, required=0):
 
 
 def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(),
-         sol=False, jester=False, required=0, roster=None, risk=None, require_all=False, seven_roster_path=None):
+         sol=False, jester=False, required=0, roster=None, risk=None, require_all=False, seven_roster_path=None,
+         allow_return=False):
+    if allow_return and not (architecture and seven_roster_path and tier == "full"):
+        raise ValueError("A return pass requires a seven-seat architecture final")
     if risk and (tier != "loop" or risk not in RISKS):
         raise ValueError("Extended review is only for a specified high-risk loop")
     if any(os.environ.get(key, "").lower().startswith("w-") for key in ("USERNAME", "USER")):
@@ -258,7 +261,7 @@ def plan(capabilities, *, tier, authors, arbiter, architecture=False, excluded=(
                 voters=len(voters), makers=len({v["maker"] for v in voters}), members=len(selected),
                 maximum_advisory_weight=sum(s["weight"] for s in voters) if
                 all(any(s["family"] == name for s in voters) for name in ("astra", "fable")) else len(voters),
-                risk=risk, budget=5 if risk else 3,
+                risk=risk, budget=5 if risk else 4 if allow_return else 3,
                 authors=[dict(model=a, maker=maker(a)) for a in authors], arbiter=arbiter,
                 arbiter_is_author=canon(arbiter) in names, barred=sorted(banned),
                 exclusions=list(excluded), dropped=dropped, warnings=warnings,

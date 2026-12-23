@@ -2,7 +2,11 @@
 
 **Is there something to judge yet?** If you have a plan, change or competing options, start with Review Council. If you need several independent designs first, start with Architecture Council.
 
-## Local suite candidate 0.3.0
+## Local suite candidate 0.4.0
+
+[Release notes and reversible upgrade](RELEASE.md) · [Seven-seat blueprint vote](skills/nc3-delivery-review-council-skill/references/run.md#seven-seat-blueprint-vote)
+
+An architecture approval covers the reviewed version. Seven-seat finals freeze the whole blueprint. Changed bytes require one authorized blind return to the original seven. Three-round limits still apply unless that return was authorized at setup.
 
 Use Python 3.12+ and Git for the complete suite. The two councils alone support Python 3.11+. This branch adds nine local workflows. Their scripts read local inputs or produce rehearsal artifacts. The host and the operator retain responsibility for remote reads, writes and identity. No service is installed. Use the installer to select a profile. The ten historical entries have been replaced in this source tree. Their original versions remain in Git history.
 
@@ -69,7 +73,7 @@ The owner collects two fresh records using the authorized host. The monitoring s
 
 Use the latest review per reviewer. Include all unresolved threads. Compare overlapping base changes with the oldest relevant check start. Never represent missing data as false. Keep any earlier evidence after a restart. These are local evaluations of operator-supplied records. They cannot authenticate the remote observations. Inspect the live target again before any separately authorized external action.
 
-## Local council candidate 0.3.0
+## Local council candidate 0.4.0
 
 This source candidate uses a new reply format. Use matching versions of both skills in a fresh profile and start new runs. Keep older runs with their original tools. Both councils ship together in each standard profile. Review older installations separately before activation.
 

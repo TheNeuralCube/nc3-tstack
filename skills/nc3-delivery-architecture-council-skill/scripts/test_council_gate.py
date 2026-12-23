@@ -1,4 +1,4 @@
-"""Black-box tests for council_gate.py (skill 0.3.0).
+"""Black-box tests for council_gate.py (skill 0.4.0).
 
 Run from anywhere:  python scripts/test_council_gate.py
 Every test builds a throwaway arena in the system temp folder. Nothing here
@@ -303,7 +303,7 @@ class InitTests(GateCase):
         self.assertEqual(rd.name, ROUND)
         meta = load(rd / "round-meta.json")
         want = {"round": 2, "provider": "Beta Labs", "model": "Model 2", "harness": "Test Harness",
-                "slug": "beta-labs-model-2", "skill_version": "0.3.0", "status": "BLIND_IN_PROGRESS"}
+                "slug": "beta-labs-model-2", "skill_version": "0.4.0", "status": "BLIND_IN_PROGRESS"}
         self.assertEqual({k: meta.get(k) for k in want}, want)
         self.assertEqual(meta.get("gate_sha256"), sha(GATE))
 
@@ -1309,8 +1309,8 @@ def synthetic_panel(folder):
         write(r / "questions.md", "Synthetic questions")
         inputs = dict(meta["panel_inputs"])
         if i == 3:
-            write(r / "reviewed-draft.md", "Test draft")
-            inputs["final-blueprint/02-master-architecture-spec-v1-0.md"] = hashlib.sha256(b"Test draft").hexdigest()
+            write(r / "reviewed-draft.md", (folder / FINAL[1]).read_text(encoding="utf-8"))
+            inputs["final-blueprint/02-master-architecture-spec-v1-0.md"] = sha(r / "reviewed-draft.md")
         write(r / "start.json", json.dumps(dict(inputs=inputs, manifest_sha256="fixture")))
         ballots = {}
         for k in plan["seats"]:
@@ -1332,9 +1332,9 @@ class FinalTests(GateCase):
         self.closed()
         self.ok("init-final", "--arena", self.arena, *author, *extra)
         folder = self.arena / "final-blueprint"
-        synthetic_panel(folder)
         for name, text in zip(FINAL, final_docs(**doc_args)):
             write(folder / name, text)
+        synthetic_panel(folder)
         return folder
 
     def final(self, command, *extra):

@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 STAMP = "nc3-tstack hub-port " + VERSION
 
 
