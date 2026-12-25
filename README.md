@@ -1,4 +1,4 @@
-# nc3-tstack
+# NC3 Dev Stack
 
 **Is there something to judge yet?** If you have a plan, change or competing options, start with Review Council. If you need several independent designs first, start with Architecture Council.
 
